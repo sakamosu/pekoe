@@ -458,10 +458,11 @@ export const STEPS = ["impl", "review", "pr", "ci", "merge"];
 export const PIPE_ROWS = 8;
 
 // stepLook: one step box as [kind, symbol, word]. kind is the box's look
-// (done · now · todo · fail · you, docs/ui-guidelines.md「状態の表現」):
+// (done · now · todo · fail · you · skip, docs/ui-guidelines.md「状態の表現」):
 // done ✓ secondary, now ◉ ok (the agent works), you ◉ warn (a person's
 // turn: the agent waits at the step it is on, or the merge is theirs;
-// never CI, which runs on GitHub), fail ✗ err, todo ○ dim.
+// never CI, which runs on GitHub), fail ✗ err, todo ○ dim, skip – dim
+// (not required in this repository).
 export function stepLook(f, name) {
   const step = (f.steps || []).find((x) => x.name === name);
   if (!step) return ["todo", "○", ""];
@@ -472,6 +473,8 @@ export function stepLook(f, name) {
       return ["done", "✓", name === "pr" && f.pr ? "#" + f.pr : "done"];
     case "fail":
       return ["fail", "✗", "fail"];
+    case "skip":
+      return ["skip", "–", "n/a"];
     case "now":
       if (name !== "ci" && f.state === "waiting") return ["you", "◉", "you"];
       if (name === "ci" && f.ci && f.ci.pass + f.ci.fail + f.ci.pending > 0) return ["now", "◉", f.ci.pass + "/" + (f.ci.pass + f.ci.fail + f.ci.pending)];
@@ -606,7 +609,7 @@ function stepCell(f, name) {
   const [kind, icon, word] = stepLook(f, name);
   const cell = el("div", "pl-step");
   cell.setAttribute("role", "cell");
-  cell.append(el("span", "pl-link " + (kind === "todo" ? "todo" : "reached")));
+  cell.append(el("span", "pl-link " + (kind === "todo" || kind === "skip" ? "todo" : "reached")));
   const box = el("span", "pl-box b-" + kind);
   const step = (f.steps || []).find((x) => x.name === name);
   box.title = (STEP_NAMES[name] || name) + ": " + (step && step.detail ? step.detail : kind);

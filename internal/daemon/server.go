@@ -669,7 +669,7 @@ func (d *Daemon) registerHandlers() {
 		"repo.resolve":   bind(d.hRepoResolve),
 		"repo.forget":    bind(d.hRepoForget),
 		"session.list":   bind(d.hList),
-		"session.get":    bind(func(p slugP) (any, error) { return d.snapshot(p.Slug) }),
+		"session.get":    bind(d.hGet),
 		"session.cancel": bind(d.hCancel),
 		"session.open":   bind(d.hOpen),
 		"session.adopt":  bind(d.hAdopt),

@@ -360,6 +360,7 @@ res.noCI = [
   statusNote({ state: "done", steps: [], merge: { conds: [{ name: "ci", ok: true, detail: "no CI checks (not required)" }, { name: "review", ok: false, detail: "no review" }] } }),
   statusNote({ state: "done", steps: [], merge: { ready: true, conds: [{ name: "ci", ok: true, detail: "no CI checks (not required)" }] } }),
   stepLook({ state: "done", steps: [{ name: "ci", status: "todo", detail: "no CI checks (not required)" }] }, "ci").join(""),
+  stepLook({ state: "waiting", steps: [{ name: "review", status: "skip", detail: "no independent review (not required in this repository)" }] }, "review").join(""),
 ];
 // waiting: the step it is on is the person's turn, except CI (GitHub's)
 const wait = (st, ci) => { const wb = el0("div"); renderPipeline(wb, [{ rows: [{ slug: "w", branch: "w", state: "waiting", look, steps: st, ci }] }], () => {}); return find(wb, (x) => /\bpl-box\b/.test(x.className)).map((b) => cls(b).replace("pl-box b-", "") + ":" + b.textContent).join(" "); };
@@ -450,7 +451,7 @@ console.log(JSON.stringify(res));
 	want("expanded: all of them", res.ReqAll, []string{"pl-rid:r1 pl-rtext: pl-rmeta:tapi · 11 branches"})
 	want("header: one columnheader a column", res.Head, "columnheader columnheader columnheader columnheader columnheader columnheader columnheader")
 	want("header and body rows have as many columns", res.Cols, []int{7, 7, 7, 7, 7, 7, 7})
-	want("no CI checks is met (not required), never a wait", res.NoCI, []string{"merge waits on merge state blocked", "merge waits on review", "ready · your merge", "todo○n/a"})
+	want("no CI checks is met (not required), never a wait", res.NoCI, []string{"merge waits on merge state blocked", "merge waits on review", "ready · your merge", "todo○n/a", "skip–n/a"})
 	want("waiting: the step it is on is you, never CI", res.Wait, []string{
 		"done:✓done you:◉you todo:○ todo:○ todo:○",
 		"done:✓done done:✓done you:◉you todo:○ todo:○",

@@ -22,6 +22,15 @@ const (
 // its agent done (its turn ended; the worktree is clean).
 func mergeSetup(t *testing.T) (*Daemon, *fakeEngine) {
 	t.Helper()
+	d, fe := mergeSetupNoReview(t)
+	review(t, d, "pass", mergeHead[:10])
+	d.setState("main", state.Done, "")
+	return d, fe
+}
+
+// mergeSetupNoReview is mergeSetup with no review reported.
+func mergeSetupNoReview(t *testing.T) (*Daemon, *fakeEngine) {
+	t.Helper()
 	d, fe, repo := inboxSetup(t)
 	call[state.Session](t, d, "session.new", map[string]any{"repo": repo, "branch": "feat/a"})
 	waitCreated(t, d, "feat-a")
@@ -31,7 +40,6 @@ func mergeSetup(t *testing.T) (*Daemon, *fakeEngine) {
 		x.PRStatus = &state.PRStatus{State: "OPEN", Pass: 3, MergeState: "CLEAN", HeadSHA: mergeHead}
 		x.Overlaps = []state.Overlap{{Slug: "feat-b", Files: []string{"README.md"}}} // overlap that merges: fine
 	})
-	review(t, d, "pass", mergeHead[:10])
 	d.setState("main", state.Done, "")
 	return d, fe
 }

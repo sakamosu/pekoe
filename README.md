@@ -418,6 +418,7 @@ DATABASE_URL = "postgres:///app_{{slug}}"
 
 [review]
 gatekeeper = "claude -p 'list risky spots as path:line: text'"   # gets the diff on stdin
+required = true                   # a merge needs an independent review's pass (default true); false: not needed
 
 [merge]
 method = "merge"                  # how pekoed merges when you answer merge in the inbox: merge | squash | rebase

@@ -24,7 +24,7 @@ var SectionDocs = map[string]string{
 	"theme":        "the TUI's colors and icons (tokens in docs/ui-guidelines.md)",
 	"mascot":       "the mascot tapi (docs/mascot.md)",
 	"agents.*":     "an agent pekoe can start; the name is what agent = picks",
-	"review":       "where a review opens",
+	"review":       "where a review opens (whether a review is required is per repository: [review] required in repos/<id>.toml)",
 	"ports":        "the port ledger: each session gets its own port",
 	"tapi":         "tapi chat (t in the TUI)",
 	"tips":         "tips in the TUI's empty view and tapi chat's greeting",

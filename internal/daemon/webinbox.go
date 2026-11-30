@@ -131,6 +131,7 @@ const (
 	stepNow  = "now"  // under way, or waiting on someone
 	stepFail = "fail" // something is wrong (CI red, review failed, blocked)
 	stepTodo = "todo" // not reached yet
+	stepSkip = "skip" // not required here: nothing to do (review, [review] required = false)
 )
 
 // mergeWaitsDetail is the merge step's detail while its evidence is in and
@@ -446,6 +447,8 @@ func (d *Daemon) webFlowOf(s *state.Session, mc *state.MergeCheck) webFlow {
 	switch c := cond("review"); {
 	case merged:
 		step("review", stepDone, "")
+	case rv == nil && !reviewRequired(s.RepoID):
+		step("review", stepSkip, reviewNotRequired)
 	case c != nil && c.OK:
 		step("review", stepDone, c.Detail)
 	case rv != nil && rv.Verdict == "pending":
@@ -573,17 +576,31 @@ func agentAtWork(s *state.Session) bool {
 // (reopenWorking) or done (reopenChanged), the PR and its checks to do
 // again (the PR's number stays on its box; the old checks are of the
 // head before), the merge to come. The review counts only when it was
-// asked for after the instruction, and its pass only for head.
+// asked for after the instruction, and its pass only for head; in a
+// repository that requires none, as merge.check reads it: none reported
+// is not required, and a pass stays one.
 func (d *Daemon) reopenedSteps(f *webFlow, s *state.Session, rv *state.Report, ro int, head string) {
 	step := func(name, status, detail string) {
 		f.Steps = append(f.Steps, webStep{Name: name, Status: status, Detail: detail})
 	}
+	optional := !reviewRequired(s.RepoID)
 	if ro == reopenWorking {
 		step("impl", stepNow, string(s.State)+": back at work after an instruction")
-		step("review", stepTodo, "")
+		switch {
+		case optional && rv == nil:
+			step("review", stepSkip, reviewNotRequired)
+		case optional && rv.Verdict == "pass":
+			step("review", stepDone, "pass in report "+ids.Report(rv.ID))
+		default:
+			step("review", stepTodo, "")
+		}
 	} else {
 		step("impl", stepDone, "work the PR lacks (commits or changes not committed)")
 		switch {
+		case optional && rv == nil:
+			step("review", stepSkip, reviewNotRequired)
+		case optional && rv.Verdict == "pass":
+			step("review", stepDone, "pass in report "+ids.Report(rv.ID))
 		case rv == nil || !rv.At.After(s.PromptAt):
 			step("review", stepTodo, "to be asked again for the new work")
 		case rv.Verdict == "pending":

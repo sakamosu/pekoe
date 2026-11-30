@@ -43,7 +43,14 @@ type Review struct {
 	// Gatekeeper is a read-only agent command that receives the diff on stdin
 	// and prints "path:line: text" lines. Empty disables it.
 	Gatekeeper string `toml:"gatekeeper"`
+	// Required: a PR needs an independent review's pass to be mergeable
+	// (daemon/merge.go). Default true; false asks for none, but one that
+	// was asked for and is pending or failed still holds the merge.
+	Required *bool `toml:"required"`
 }
+
+// RequiredOn: required, unset is true.
+func (r Review) RequiredOn() bool { return r.Required == nil || *r.Required }
 
 type Repo struct {
 	Worktree Worktree          `toml:"worktree"`

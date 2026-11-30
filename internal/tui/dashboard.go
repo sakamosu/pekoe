@@ -398,6 +398,7 @@ const (
 	stNone
 	stReady
 	stStale
+	stSkip // not required here (review, [review] required = false)
 )
 
 func (m *model) stageMark(st int) string {
@@ -411,6 +412,9 @@ func (m *model) stageMark(st int) string {
 		return th.FG(theme.Warn, fit(m.ic.Pending, 1))
 	case stReady:
 		return th.FG(theme.Secondary, fit(m.ic.Here, 1))
+	}
+	if st == stSkip {
+		return th.FG(theme.Dim, barSkip)
 	}
 	if m.ic.Name == "ascii" {
 		return th.FG(theme.Dim, ".")
@@ -443,13 +447,18 @@ func dashStages(s *state.Session, mc *state.MergeCheck) [5]int {
 	// review: the latest independent review (report --status review):
 	// pending under way, pass done, fail failing. With a PR it must be of
 	// the PR's head (or the same change, rebased: merge.check); a pass of
-	// a change the head has moved past is stale.
+	// a change the head has moved past is stale. None where the repository
+	// asks for none is skipped (the condition's NotRequired, with or
+	// without a PR); s.Review, which the events keep current, has the say
+	// over a merge check read before a review was asked for.
 	switch {
 	case landed:
 		st[1] = stOK
 	case ps != nil && ps.ReviewDecision == "CHANGES_REQUESTED":
 		st[1] = stFail
-	case mc != nil && mergeCond(mc, "review"):
+	case rv == nil && mc != nil && notRequired(mc, "review"):
+		st[1] = stSkip
+	case mc != nil && mergeCond(mc, "review") && !notRequired(mc, "review"):
 		st[1] = stOK
 	case rv == nil:
 		st[1] = stNone
@@ -526,6 +535,15 @@ func mergeCond(mc *state.MergeCheck, name string) bool {
 	return false
 }
 
+func notRequired(mc *state.MergeCheck, name string) bool {
+	for _, c := range mc.Conds {
+		if c.Name == name {
+			return c.NotRequired
+		}
+	}
+	return false
+}
+
 var stageNames = [5]string{"impl", "review", "PR", "CI", "merge"}
 
 // stageRole is the color of a stage's mark: done green, failing red,
@@ -556,12 +574,15 @@ func stageRole(st int) theme.Role {
 const (
 	barFull  = "▅"
 	barEmpty = "▁"
+	// barSkip is a stage that is not required: ASCII, so it stays one cell
+	// in every font and reads apart from "not yet" (▁ · .) without color.
+	barSkip = "-"
 )
 
 // stageBar draws the five stages as a bar, two cells a stage when wide
 // (one when not), so how far a session got reads at a glance: barFull in
 // the stage's color for done / under way / failing / ready, barEmpty for
-// not yet. Without color the bar could not tell done from failing, and the
+// not yet, barSkip for not required. Without color the bar could not tell done from failing, and the
 // ascii icon set (or ascii glyphs) asks for ASCII: both get the marks
 // instead ("✓✓✗··", "vvx..").
 func (m *model) stageBar(st [5]int, wide bool) string {
@@ -578,8 +599,11 @@ func (m *model) stageBar(st [5]int, wide bool) string {
 	}
 	for _, x := range st {
 		c := strings.Repeat(tx(barFull), n)
-		if x == stNone {
+		switch x {
+		case stNone:
 			c = strings.Repeat(tx(barEmpty), n)
+		case stSkip:
+			c = strings.Repeat(barSkip, n)
 		}
 		b.WriteString(m.th.FG(stageRole(x), c))
 	}

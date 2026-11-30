@@ -11,7 +11,9 @@ package daemon
 //     passed, and the commit it names is the PR's head on GitHub, or a
 //     commit whose change, put onto the head's base, gives the head's tree to
 //     the byte (land rebased it: sameChange). A pending review (asked for, under way)
-//     does not count
+//     does not count. A repository with [review] required = false asks for
+//     no review: none reported is met, and so is a pass of any commit; a
+//     review pending or failed still is not
 //   - ci: every check of the PR's head passed (none failed, none running,
 //     at least one)
 //   - merge_state: GitHub's mergeStateStatus is CLEAN
@@ -43,6 +45,7 @@ package daemon
 // the Web UI's progress view read it.
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -50,6 +53,7 @@ import (
 	"strings"
 	"time"
 
+	"pekoe/internal/config"
 	"pekoe/internal/gitx"
 	"pekoe/internal/ids"
 	"pekoe/internal/state"
@@ -130,13 +134,24 @@ func (d *Daemon) mergeCheck(s *state.Session) *state.MergeCheck {
 	}
 
 	rv := d.latestReview(s.Slug)
+	required := reviewRequired(s.RepoID)
 	switch {
+	case rv == nil && !required:
+		add("review", true, "%s", reviewNotRequired)
+		c.Conds[len(c.Conds)-1].NotRequired = true
 	case rv == nil:
 		add("review", false, "no independent review reported")
 	case rv.Verdict == "pending":
 		add("review", false, "independent review in progress (report %s · %s)", ids.Report(rv.ID), shortSHA(rv.ReviewedSHA))
 	case rv.Verdict != "pass":
 		add("review", false, "latest review (report %s) is %s", ids.Report(rv.ID), rv.Verdict)
+	case !required:
+		// asked for and passed: it need not be of this head
+		of := ""
+		if rv.ReviewedSHA == "" || !strings.HasPrefix(c.PRHead, rv.ReviewedSHA) {
+			of = "; a review of PR HEAD is not required in this repository"
+		}
+		add("review", true, "pass in report %s (%s · %s)%s", ids.Report(rv.ID), cmp.Or(shortSHA(rv.ReviewedSHA), "no reviewed_sha"), reviewBy(s, rv), of)
 	case rv.ReviewedSHA == "":
 		add("review", false, "latest review (report %s) has no reviewed_sha", ids.Report(rv.ID))
 	case c.PRHead == "":
@@ -251,6 +266,18 @@ func (d *Daemon) mergeCheck(s *state.Session) *state.MergeCheck {
 
 	c.Ready = len(c.Missing) == 0
 	return c
+}
+
+// reviewNotRequired is the review's detail while the repository asks for
+// none and none was reported.
+const reviewNotRequired = "no independent review (not required in this repository)"
+
+// reviewRequired: the repository asks for an independent review ([review]
+// required of its repos/<id>.toml). Read each time, so a change holds at
+// once; a file that cannot be read or does not parse asks for one.
+func reviewRequired(repoID string) bool {
+	cfg, _, err := config.LoadRepo(repoID)
+	return err != nil || cfg.Review.RequiredOn()
 }
 
 func reviewBy(s *state.Session, rv *state.Report) string {

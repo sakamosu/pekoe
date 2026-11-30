@@ -311,6 +311,9 @@ func CheckRepo(b []byte) []Problem {
 	if _, err := r.Merge.MergeMethod(); err != nil {
 		add("merge.method", "%q is not one of %s (merge is used)", r.Merge.Method, strings.Join(MergeMethods, " | "))
 	}
+	if !r.Review.RequiredOn() && strings.TrimSpace(r.Hooks.Test) == "" {
+		add("review.required", "false while [hooks] test is empty: land runs no test either, so nothing but CI (if there is any) checks a change before a person merges it")
+	}
 	checkWatch(add, r.Watch, md)
 	return out
 }

@@ -5,7 +5,7 @@ import { el, txt, colored } from "./dom.js";
 import { ago } from "./fmt.js";
 
 export const STEP_NAMES = { impl: "impl", pr: "PR", ci: "CI", review: "review", merge: "merge" };
-export const STEP_LOOK = { done: ["✓", "ok"], now: ["●", "warn"], fail: ["✗", "err"], todo: ["○", "dim"] };
+export const STEP_LOOK = { done: ["✓", "ok"], now: ["●", "warn"], fail: ["✗", "err"], todo: ["○", "dim"], skip: ["–", "dim"] };
 
 // renderCounts: one tile per count; a tile with a hash is a link
 export function renderCounts(box, c) {

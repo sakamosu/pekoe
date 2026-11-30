@@ -440,6 +440,13 @@ keys = ["]a", "pekoe inbox"]
 docs = ["docs/api.md", "docs/orchestration.md"]
 
 [[tip]]
+id = "review-optional"
+short = "独立レビューを必須にしないリポジトリも選べる"
+detail = "repos/<repo-id>.toml の [review] required = false で、報告が無くてもマージできる(工程表の review は -)。頼んだレビューが pending・fail の間は止まる。[hooks] test が空だと config check が警告。"
+keys = ["4", "pekoe config check"]
+docs = ["docs/config.md", "docs/api.md"]
+
+[[tip]]
 id = "land"
 short = "l(pekoe land)で rebase → test → PR 作成まで進める"
 detail = "push して gh pr create まで進める。確認には衝突予報が出る。マージを見つけたら teardown と worktree の削除まで pekoe がやる。"

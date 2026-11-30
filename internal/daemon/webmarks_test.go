@@ -33,6 +33,7 @@ r.looks = [
   stepLook(S("review", "fail")),
   stepLook(S("pr", "todo")),
   stepLook(S("pr", "odd")),
+  stepLook(S("review", "skip")),
 ];
 const st = stepper([S("impl", "done", "reported"), S("review", "now", "independent review in progress"), S("pr", "todo"), S("ci", "todo"), S("merge", "todo")], true);
 r.steps = st.children.map((li) => [li.className, li.title, li.textContent]);
@@ -90,7 +91,7 @@ console.log(JSON.stringify(r));
 	// the person's turn is warn (you): a waiting session's step but CI's,
 	// and a merge waiting for a person; pekoed merging is under way
 	if got, want := j(r.Looks), j([][2]string{
-		{"done", "✓"}, {"now", "◉"}, {"you", "◉"}, {"now", "◉"}, {"you", "◉"}, {"now", "◉"}, {"fail", "✗"}, {"todo", ""}, {"todo", ""},
+		{"done", "✓"}, {"now", "◉"}, {"you", "◉"}, {"now", "◉"}, {"you", "◉"}, {"now", "◉"}, {"fail", "✗"}, {"todo", ""}, {"todo", ""}, {"skip", "–"},
 	}); got != want {
 		t.Errorf("step looks:\n got %s\nwant %s", got, want)
 	}

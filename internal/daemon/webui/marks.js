@@ -32,12 +32,14 @@ export function countBand(c) {
 // stepLook: a step's mark: done ✓, under way ◉ (ok), the person's turn
 // ◉ (warn: the session waits on a permission or a question, or the merge
 // waits for a person; webinbox.go's merge step says "waiting for a
-// person"), failed ✗, not reached ○ (an empty dashed dot).
+// person"), failed ✗, not required – (dim), not reached ○ (an empty
+// dashed dot).
 // waiting: the request's session waits on the person.
 export function stepLook(s, waiting) {
   switch (s.status) {
     case "done": return ["done", "✓"];
     case "fail": return ["fail", "✗"];
+    case "skip": return ["skip", "–"];
     case "now":
       if (s.name === "merge" ? /waiting for a person/.test(s.detail || "") : waiting && s.name !== "ci") return ["you", "◉"];
       return ["now", "◉"];
