@@ -103,7 +103,7 @@ func processGone(pid int) bool {
 // started goes too.
 func TestTimeoutStopsProcessGroup(t *testing.T) {
 	b, _ := newFake(t, "hang")
-	b.Timeouts.Synth = 500 * time.Millisecond
+	b.Timeouts.Synth = MinSynthTime
 	start := time.Now()
 	err := b.Synth(context.Background(), Request{Text: "x", Voice: "tapi", Lang: "ja"}, outPath(t))
 	e := wantErr(t, err, "synth", "timed out")
@@ -127,7 +127,7 @@ func TestTimeoutStopsProcessGroup(t *testing.T) {
 // One that ignores SIGTERM gets SIGKILL after the grace period.
 func TestTimeoutKillsStubborn(t *testing.T) {
 	b, _ := newFake(t, "stubborn")
-	b.Timeouts.Synth = 500 * time.Millisecond
+	b.Timeouts.Synth = MinSynthTime
 	err := b.Synth(context.Background(), Request{Text: "x", Voice: "tapi", Lang: "ja"}, outPath(t))
 	wantErr(t, err, "synth", "timed out")
 	raw, _ := os.ReadFile(b.Path + ".child")
@@ -206,6 +206,7 @@ func TestBackendEnvironment(t *testing.T) {
 	b, data := newFake(t, "env")
 	t.Setenv("PATH", "/agent/writable/bin:/usr/bin")
 	t.Setenv("PEKOE_VOICE_PROTOCOL", "99")
+	t.Setenv(SynthTimeoutEnv, "99")
 	text := "rm -rf ~; $(echo hi)\nnext line"
 	if err := b.Synth(context.Background(), Request{Text: text, Voice: "tapi", Lang: "en"}, outPath(t)); err != nil {
 		t.Fatal(err)
@@ -222,6 +223,9 @@ func TestBackendEnvironment(t *testing.T) {
 	if rec["PEKOE_VOICE_PROTOCOL"] != "1" {
 		t.Errorf("PEKOE_VOICE_PROTOCOL %q", rec["PEKOE_VOICE_PROTOCOL"])
 	}
+	if rec[SynthTimeoutEnv] != "5000" { // fast.Synth, in milliseconds
+		t.Errorf("%s %q", SynthTimeoutEnv, rec[SynthTimeoutEnv])
+	}
 	wd, _ := filepath.EvalSymlinks(rec["cwd"])
 	dd, _ := filepath.EvalSymlinks(data)
 	if wd != dd {
@@ -235,8 +239,49 @@ func TestBackendEnvironment(t *testing.T) {
 	}
 }
 
+// A caller with less time than synth's own time-out: the backend is told
+// what is left of it.
+func TestSynthTimeoutEnvIsWhatIsLeft(t *testing.T) {
+	b, _ := newFake(t, "env")
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	if err := b.Synth(ctx, Request{Text: "x", Voice: "tapi", Lang: "en"}, outPath(t)); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(b.Path + ".env")
+	var rec map[string]string
+	json.Unmarshal(raw, &rec)
+	if ms, err := strconv.Atoi(rec[SynthTimeoutEnv]); err != nil || ms <= 0 || ms > 4000 {
+		t.Fatalf("%s %q, want at most the caller's 4000", SynthTimeoutEnv, rec[SynthTimeoutEnv])
+	}
+}
+
+// Less than a second left: synth is not run (a backend ignores a limit that
+// small and would outlive it). Exactly the least is given as it is.
+func TestSynthNotRunWithTooLittleTime(t *testing.T) {
+	b, _ := newFake(t, "env")
+	ctx, cancel := context.WithTimeout(context.Background(), MinSynthTime-time.Millisecond)
+	defer cancel()
+	err := b.Synth(ctx, Request{Text: "x", Voice: "tapi", Lang: "en"}, outPath(t))
+	if e := wantErr(t, err, "synth", "less than 1s"); !e.Timeout {
+		t.Error("not marked as a timeout")
+	}
+	if m := marked(b.Path); m != "" {
+		t.Fatalf("run all the same: %q", m)
+	}
+	b, _ = newFake(t, "hang")
+	b.Timeouts.Synth = MinSynthTime - time.Millisecond
+	wantErr(t, b.Synth(context.Background(), Request{Text: "x", Voice: "tapi", Lang: "en"}, outPath(t)), "synth", "less than 1s")
+	b, _ = newFake(t, "env")
+	b.Timeouts.Synth = MinSynthTime
+	b.Synth(context.Background(), Request{Text: "x", Voice: "tapi", Lang: "en"}, outPath(t))
+	if raw, _ := os.ReadFile(b.Path + ".env"); !strings.Contains(string(raw), `"`+SynthTimeoutEnv+`":"1000"`) {
+		t.Fatalf("%s", raw)
+	}
+}
+
 func TestEnvDropsOldValues(t *testing.T) {
-	got := Env([]string{"HOME=/h", "PATH=/evil", "PEKOE_VOICE_PROTOCOL=7", "LANG=ja_JP.UTF-8"}, "/opt/x/bin/pekoe-voice-x")
+	got := Env([]string{"HOME=/h", "PATH=/evil", "PEKOE_VOICE_PROTOCOL=7", SynthTimeoutEnv + "=7", "LANG=ja_JP.UTF-8"}, "/opt/x/bin/pekoe-voice-x")
 	want := []string{"HOME=/h", "LANG=ja_JP.UTF-8", "PEKOE_VOICE_PROTOCOL=1", "PATH=" + SystemPATH + ":/opt/x/bin"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("%q", got)

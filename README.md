@@ -382,6 +382,7 @@ install -m 755 pekoe-voice-voicevox /opt/homebrew/bin/
 enable = true               # while off, no backend runs
 backend = "voicevox"
 fallback = "say"            # while the VOICEVOX engine isn't running
+synth_timeout = "10s"       # how long one sentence may take (1s-20s, default 10s); past it the fallback says it
 
 [voice.backends]
 voicevox = "/opt/homebrew/bin/pekoe-voice-voicevox"   # the absolute path where you put it

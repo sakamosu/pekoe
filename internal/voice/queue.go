@@ -15,10 +15,10 @@ const (
 	GatherDelay    = 300 * time.Millisecond // Q3
 	MaxAge         = 30 * time.Second       // Q6
 	RepeatGap      = 10 * time.Second       // Q7
-	SynthTimeout   = 3 * time.Second        // Q11
+	SynthTimeout   = 3 * time.Second        // Q11: unless Config.SynthTime says otherwise
 	FailLimit      = 3                      // Q11: failures in a row before the fallback
 	PauseAfterFail = 60 * time.Second       // Q11: no synth after the fallback failed too
-	MaxSynth       = 2                      // Q10: synth calls at once
+	MaxSynth       = 2                      // Q10: calls of Synth at once, abandoned ones too (the backend side runs fewer, 10.3)
 	// DefaultMaxSentences is [voice.read] max_sentences when unset (6.2).
 	DefaultMaxSentences = 5
 	// LogReadRunes is how much of a read sentence the log keeps (14.4).
@@ -92,11 +92,17 @@ type Config struct {
 	// the failure was the fallback's own) drops the utterance as before.
 	// Called without the lock; it must return quickly (no exec).
 	Fallback func(err error) (failed, name string, s Synth)
-	// SynthExtra is how much longer than SynthTimeout a synth call may
-	// take, asked as it starts; nil is none. An external backend runs its
-	// cache-key before synth within the same call (10.3), so the daemon
-	// gives its time here.
-	SynthExtra func() time.Duration
+	// SynthTime is how long a synth call may take before it is cancelled
+	// (fallback: a call of Fallback's or Skip's Synth), asked as it starts;
+	// nil is SynthTimeout. Called with the lock; it must return quickly.
+	SynthTime func(fallback bool) time.Duration
+	// Skip is asked before a narrate is synthesized, with how long it has
+	// before it is too old (Q6): when the backend in use might fail too late
+	// for the fallback to say it, a Synth to call instead, which only has
+	// what the backend made before. It failing is not counted (Q11); what
+	// Fallback then returns says the utterance (10.5). nil (or Skip nil): go
+	// ahead. Called with the lock; it must return quickly (no exec).
+	Skip func(left time.Duration) Synth
 	// Logf is told what went wrong that only pekoed.log shows (a player
 	// that failed); nil is nothing. Called without the lock.
 	Logf func(format string, args ...any)
@@ -148,6 +154,7 @@ type utt struct {
 	// retry is why the backend in use failed, while (and after) the
 	// fallback via synthesizes the utterance once more (10.5)
 	retry, via string
+	skip       bool // the call is Skip's: the backend itself is not asked
 }
 
 func (u *utt) slug() string { return u.items[0].Slug }
@@ -472,6 +479,7 @@ func (q *Queue) abandonLocked(u *utt) {
 	u.wav = ""
 	u.timedOut = false
 	u.retry, u.via = "", ""
+	u.skip = false
 }
 
 func (q *Queue) stopPlayingLocked(match func(*utt) bool) {
@@ -530,6 +538,11 @@ func (q *Queue) pumpLocked() {
 				break
 			}
 			if q.inflight >= MaxSynth || q.failingOver {
+				break
+			}
+			if s := q.skipLocked(u, now); s != nil {
+				u.skip = true
+				q.synthLocked(u, s)
 				break
 			}
 			q.synthLocked(u, q.cfg.Synth)
@@ -702,6 +715,21 @@ func (q *Queue) selectLocked(now time.Time) *utt {
 	return nil
 }
 
+// skipLocked asks Skip about u: its oldest item decides.
+func (q *Queue) skipLocked(u *utt, now time.Time) Synth {
+	if q.cfg.Skip == nil || !u.kind.Narrate() {
+		return nil
+	}
+	oldest := now
+	for _, x := range u.items {
+		if x.pushed.Before(oldest) {
+			oldest = x.pushed
+		}
+	}
+	return q.cfg.Skip(oldest.Add(MaxAge).Sub(now))
+}
+
+// synthLocked starts s on u; u.retry set means s is the fallback's.
 func (q *Queue) synthLocked(u *utt, s Synth) {
 	q.gen++
 	gen := q.gen
@@ -709,9 +737,9 @@ func (q *Queue) synthLocked(u *utt, s Synth) {
 	u.gen, u.cancel, u.state, u.timedOut = gen, cancel, uttSynth, false
 	q.inflight++
 	u.limit = SynthTimeout
-	if q.cfg.SynthExtra != nil {
-		if d := q.cfg.SynthExtra(); d > 0 {
-			u.limit += d
+	if q.cfg.SynthTime != nil {
+		if d := q.cfg.SynthTime(u.retry != ""); d > 0 {
+			u.limit = d
 		}
 	}
 	timeout := q.cfg.Clock.AfterFunc(u.limit, func() {
@@ -753,6 +781,7 @@ func (q *Queue) synthDone(u *utt, gen uint64, wav string, err error) {
 	}
 	now := q.cfg.Clock.Now()
 	if err == nil {
+		u.skip = false
 		if u.retry == "" {
 			// the backend in use works (the fallback's success on a retry
 			// says nothing about it)
@@ -783,6 +812,12 @@ func (q *Queue) synthDone(u *utt, gen uint64, wav string, err error) {
 		q.next = nil
 		q.pumpLocked()
 		q.updateLocked()
+		q.mu.Unlock()
+		return
+	}
+	if u.skip {
+		u.skip = false
+		q.retryLocked(u, failed+" skipped: too little time left for it", fbName, fb, now)
 		q.mu.Unlock()
 		return
 	}

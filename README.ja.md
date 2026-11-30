@@ -382,6 +382,7 @@ install -m 755 pekoe-voice-voicevox /opt/homebrew/bin/
 enable = true               # 無効の間はどの backend も動かない
 backend = "voicevox"
 fallback = "say"            # VOICEVOX のエンジンが動いていない間に使う
+synth_timeout = "10s"       # 1 文の合成を待つ時間(1s〜20s、既定 10s)。過ぎたらその文は fallback が言う
 
 [voice.backends]
 voicevox = "/opt/homebrew/bin/pekoe-voice-voicevox"   # 置いた場所の絶対パス

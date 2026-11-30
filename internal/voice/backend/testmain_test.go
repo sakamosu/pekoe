@@ -90,10 +90,13 @@ func tinyWAV() []byte {
 //	fake-flaky              check and synth fail while <self>.broken exists
 //	fake-slowcheck          check sleeps for the duration in <self>.slow
 //	                        (when it exists) before passing
+//	fake-slowsynth          synth takes the duration in <self>.slow and
+//	                        makes <self>.overlap when two ran at once
 //	fake-ckey               follows the protocol and knows cache-key: it
 //	                        prints <self>.ckey as it is; "exit1", "exit2" or
 //	                        "hang" in it do that instead; no file is exit 2
 //	fake-pekoe              pekoe itself: "voice-backend-say …" is fake-ok
+//	fake-pekoe-pair         pekoe itself: "voice-backend-say …" is fake-pair
 //	fake-pekoe-say          pekoe itself with the real SayMain
 //
 // Every call appends its arguments to <self>.called.
@@ -107,7 +110,7 @@ func fakeMain(name string, args []string) int {
 	if strings.HasPrefix(name, CandidatePrefix) {
 		mode = "ok"
 	}
-	if mode == "pekoe" || mode == "pekoe-say" {
+	if mode == "pekoe" || mode == "pekoe-say" || mode == "pekoe-pair" {
 		if len(args) == 0 || args[0] != BuiltinCommand {
 			fmt.Fprintln(os.Stderr, "not voice-backend-say")
 			return 2
@@ -115,7 +118,10 @@ func fakeMain(name string, args []string) int {
 		if mode == "pekoe-say" {
 			return SayMain(args[1:], SayOptions{}, os.Stdin, os.Stdout, os.Stderr)
 		}
-		args, mode = args[1:], "ok"
+		args = args[1:]
+		if mode = strings.TrimPrefix(mode, "pekoe-"); mode == "pekoe" {
+			mode = "ok"
+		}
 	}
 	if len(args) == 0 {
 		return 2
@@ -201,9 +207,27 @@ func fakeMain(name string, args []string) int {
 		return 0
 	case "env":
 		wd, _ := os.Getwd()
-		rec := map[string]string{"PATH": os.Getenv("PATH"), "PEKOE_VOICE_PROTOCOL": os.Getenv("PEKOE_VOICE_PROTOCOL"), "cwd": wd, "stdin": string(text), "out": out}
+		rec := map[string]string{"PATH": os.Getenv("PATH"), "PEKOE_VOICE_PROTOCOL": os.Getenv("PEKOE_VOICE_PROTOCOL"), SynthTimeoutEnv: os.Getenv(SynthTimeoutEnv), "cwd": wd, "stdin": string(text), "out": out}
 		b, _ := json.Marshal(rec)
 		os.WriteFile(self+".env", b, 0o600)
+	case "slowsynth":
+		busy := self + ".busy"
+		if err := os.Mkdir(busy, 0o700); err != nil {
+			os.WriteFile(self+".overlap", nil, 0o600)
+		}
+		b, _ := os.ReadFile(self + ".slow")
+		d, _ := time.ParseDuration(strings.TrimSpace(string(b)))
+		term := make(chan os.Signal, 1)
+		signal.Notify(term, syscall.SIGTERM)
+		select {
+		case <-time.After(d):
+			os.Remove(busy)
+		case <-term:
+			// stopped: still there for a moment, as a real one may be
+			time.Sleep(50 * time.Millisecond)
+			os.Remove(busy)
+			return 1
+		}
 	case "pair":
 		os.WriteFile(fmt.Sprintf("%s.start.%d", self, os.Getpid()), nil, 0o600)
 		deadline := time.Now().Add(5 * time.Second)

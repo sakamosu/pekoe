@@ -673,29 +673,39 @@ func TestRuleQ11Timeout(t *testing.T) {
 	}
 }
 
-// Q11: SynthExtra (an external backend's cache-key, 10.3) is added to the
-// 3 seconds, and the time-out names the whole limit.
-func TestRuleQ11TimeoutExtra(t *testing.T) {
+// Q11: with SynthTime (an external backend's) a synth of 5 seconds sounds and
+// one of 12 is cancelled at the limit, which the time-out names.
+func TestRuleQ11SynthTime(t *testing.T) {
 	r := newRig(t, func(c *Config) {
-		c.SynthExtra = func() time.Duration { return time.Second }
+		c.SynthTime = func(bool) time.Duration { return 11 * time.Second }
 	})
+	r.narrate(KindDone, "fix-z")
+	r.clk.Advance(GatherDelay)
+	ok := r.syn.Next(t)
+	r.clk.Advance(5 * time.Second)
+	if ok.Cancelled() {
+		t.Fatal("cancelled a synth of 5 seconds")
+	}
+	ok.OK("/data/voice/z is done.wav")
+	r.play("z is done").Finish()
+	r.waitSilent()
 	r.narrate(KindWait, "fix-a")
 	r.clk.Advance(GatherDelay)
 	c := r.syn.Next(t)
-	r.clk.Advance(SynthTimeout + time.Second - time.Millisecond)
+	r.clk.Advance(11*time.Second - time.Millisecond)
 	if c.Cancelled() {
-		t.Fatal("cancelled within the cache-key's extra second")
+		t.Fatal("cancelled before the limit")
 	}
 	r.clk.Advance(time.Millisecond)
 	r.waitIdle()
 	if !c.Cancelled() {
 		t.Fatal("not cancelled at the time-out")
 	}
-	r.wantResults("fix-a:failed")
+	r.wantResults("fix-z:spoken", "fix-a:failed")
 	r.mu.Lock()
-	reason := r.logs[0].Reason
+	reason := r.logs[1].Reason
 	r.mu.Unlock()
-	if !strings.Contains(reason, "timed out after 4s") {
+	if !strings.Contains(reason, "timed out after 11s") {
 		t.Errorf("reason %q", reason)
 	}
 }
@@ -1144,4 +1154,206 @@ func TestPlayStoppedIsNotFailure(t *testing.T) {
 	if s := r.q.Status(); s.Error != "" || logged.Load() != 0 {
 		t.Errorf("status error %q, logged %d", s.Error, logged.Load())
 	}
+}
+
+// slowRig is fallbackRig with a slow external backend's times as the engine
+// gives them for synth_timeout 10s: 11 seconds a call (the slot free), 4 for
+// the fallback, a narrate with less than 16 left goes to the fallback.
+// It is skipped first with the synth third returned (what is in the cache).
+func slowRig(t *testing.T, skip bool) (*rig, *voicetest.Synth, *voicetest.Synth) {
+	r, fb := fallbackRig(t, false)
+	r.q.Close()
+	cfg := r.q.cfg
+	cfg.SynthTime = func(fallback bool) time.Duration {
+		if fallback {
+			return 4 * time.Second
+		}
+		return 11 * time.Second
+	}
+	cached := voicetest.NewSynth()
+	if skip {
+		cfg.Skip = func(left time.Duration) Synth {
+			if left >= 16*time.Second {
+				return nil
+			}
+			return cached
+		}
+	}
+	r.q = NewQueue(cfg)
+	t.Cleanup(r.q.Close)
+	return r, fb, cached
+}
+
+// Q6 with slow time-outs: three kinds of news pushed together, the engine
+// too slow for each. The first two wait out the 11 seconds and are said with
+// the fallback; the third, with too little of its 30 seconds left, goes to
+// the fallback at once and still sounds. Without Skip it got too old.
+func TestRuleQ6SlowBackend(t *testing.T) {
+	for _, skip := range []bool{true, false} {
+		t.Run(fmt.Sprintf("skip=%t", skip), func(t *testing.T) {
+			r, fb, cached := slowRig(t, skip)
+			r.failover = []bool{true}
+			r.narrate(KindWait, "fix-a")
+			r.narrate(KindDone, "fix-b")
+			r.narrate(KindError, "fix-c")
+			r.clk.Advance(GatherDelay)
+			slow := func(text string) {
+				t.Helper()
+				c := r.syn.Next(t)
+				if c.Text != text {
+					t.Fatalf("synth %q, want %q", c.Text, text)
+				}
+				r.clk.Advance(11 * time.Second)
+			}
+			retried := func(text string) {
+				t.Helper()
+				f := fb.Next(t)
+				if f.Text != text {
+					t.Fatalf("fallback synth %q, want %q", f.Text, text)
+				}
+				r.clk.Advance(time.Second)
+				f.OK("/data/voice/" + text + ".wav")
+				p := r.play(text)
+				r.clk.Advance(time.Second)
+				p.Finish()
+				r.waitSilent()
+			}
+			slow("a needs you")
+			retried("a needs you") // and it sounds till 13s
+			// b's synth started as a began to sound (12.3s: 17.7 left)
+			slow("b is done")
+			retried("b is done")
+			if !skip {
+				slow("c hit an error")
+				r.waitIdle()
+				r.wantResults("fix-a:spoken", "fix-b:spoken", "fix-c:old")
+				return
+			}
+			cached.Next(t).Fail(errors.New("vv: not in the cache"))
+			retried("c hit an error")
+			r.wantResults("fix-a:spoken", "fix-b:spoken", "fix-c:spoken")
+			if n := r.syn.Pending(); n != 0 {
+				t.Errorf("%d calls of the slow backend for c", n)
+			}
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			e := r.logs[2]
+			if e.Backend != "say" || e.Reason != "vv skipped: too little time left for it" || r.failN != 0 {
+				t.Errorf("%+v, %d failovers (skipping is not a failure)", e, r.failN)
+			}
+		})
+	}
+}
+
+// A narrate too old for the slow backend that is in the cache sounds as it,
+// not as the fallback.
+func TestSkipUsesTheCache(t *testing.T) {
+	r, fb, cached := slowRig(t, true)
+	r.narrate(KindWait, "fix-a")
+	r.narrate(KindDone, "fix-b")
+	r.clk.Advance(GatherDelay)
+	r.syn.Next(t).OK("/data/voice/a needs you.wav")
+	p := r.play("a needs you")
+	b := r.syn.Next(t)             // ahead
+	r.clk.Advance(8 * time.Second) // a long sound
+	r.narrate(KindDone, "fix-c")   // joins b: the sentence changes
+	if !b.Cancelled() {
+		t.Fatal("the old sentence was not given up")
+	}
+	r.syn.Next(t)
+	r.clk.Advance(8 * time.Second)
+	r.narrate(KindDone, "fix-d") // again, now 16 seconds after b
+	c := cached.Next(t)
+	c.OK("/data/voice/" + c.Text + ".wav")
+	p.Finish()
+	r.play(c.Text).Finish()
+	r.waitSilent()
+	if n := fb.Pending(); n != 0 {
+		t.Fatalf("%d calls of the fallback", n)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if e := r.logs[1]; e.Backend != "vv" || e.Reason != "" || e.Result != ResultSpoken {
+		t.Errorf("%+v", e)
+	}
+}
+
+// A read is never skipped for its age (reads do not get old, Q6).
+func TestSkipNotForRead(t *testing.T) {
+	r, fb, cached := slowRig(t, true)
+	r.setMode("fix-a", ModeRead)
+	for _, s := range []string{"One.", "Two.", "Three."} {
+		r.read("fix-a", "t", "m", s)
+	}
+	r.syn.Next(t).OK("/data/voice/One..wav")
+	p := r.play("One.")
+	r.syn.Next(t).OK("/data/voice/Two..wav")
+	r.clk.Advance(40 * time.Second) // a long sentence
+	p.Finish()
+	p = r.play("Two.")
+	r.syn.Next(t).OK("/data/voice/Three..wav") // 40 seconds old
+	p.Finish()
+	r.play("Three.").Finish()
+	r.waitSilent()
+	if fb.Pending()+cached.Pending() != 0 {
+		t.Fatal("a read was skipped")
+	}
+	r.wantResults("fix-a:spoken", "fix-a:spoken", "fix-a:spoken")
+}
+
+// The retry has the fallback's time, not the slow backend's.
+func TestRetryHasFallbackTime(t *testing.T) {
+	r, fb, _ := slowRig(t, true)
+	r.narrate(KindWait, "fix-a")
+	r.clk.Advance(GatherDelay)
+	r.syn.Next(t).Fail(errors.New("vv: down"))
+	f := fb.Next(t)
+	r.clk.Advance(4*time.Second - time.Millisecond)
+	if f.Cancelled() {
+		t.Fatal("cancelled within the fallback's time")
+	}
+	r.clk.Advance(time.Millisecond)
+	r.waitIdle()
+	if !f.Cancelled() {
+		t.Fatal("the retry got more than the fallback's time")
+	}
+	r.wantResults("fix-a:failed")
+}
+
+// Q8, Q10 with a backend slow to stop: an interrupt and a replacement during
+// a long synth leave nothing in the queue; what came after is synthesized
+// and sounds, and the late wav of the given-up call is released.
+func TestInterruptDuringSlowSynth(t *testing.T) {
+	r, _, _ := slowRig(t, true)
+	r.syn.Stubborn = true
+	r.setMode("fix-a", ModeRead)
+	r.read("fix-a", "t", "m", "One.")
+	read := r.syn.Next(t)
+	r.clk.Advance(5 * time.Second)
+	r.narrate(KindWait, "fix-b") // Q2: replaces the read being synthesized
+	r.clk.Advance(GatherDelay)
+	if !read.Cancelled() {
+		t.Fatal("the read's synth was not given up for the narrate")
+	}
+	r.synthOK("b needs you")
+	p := r.play("b needs you")
+	again := r.syn.Next(t) // the read, ahead
+	if again.Text != "One." {
+		t.Fatalf("%+v", again)
+	}
+	r.q.UserPrompt("fix-a") // Q8
+	if !again.Cancelled() {
+		t.Fatal("the interrupt did not stop the synth")
+	}
+	p.Finish()
+	r.waitSilent()
+	read.OK("/data/voice/late.wav")
+	again.OK("/data/voice/late2.wav")
+	r.waitFor("nothing left", func(s Status) bool { return s.Queue == 0 && s.Synthesizing == 0 })
+	r.wantResults("fix-b:spoken", "fix-a:interrupted")
+	r.waitFor("all wavs released", func(Status) bool {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return len(r.released) == 3
+	})
 }
