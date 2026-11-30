@@ -25,6 +25,7 @@ DATABASE_URL = "postgres:///app_{{slug}}"
 
 [review]
 gatekeeper = "claude -p '危ない箇所を path:line: text で挙げて'"   # diff を stdin で受ける
+required = true                   # マージに独立レビューの合格を要るとするか(既定 true)。false で不要
 
 [merge]
 method = "merge"                  # 受信箱で merge と答えたときの pekoed のマージの方法: merge | squash | rebase
@@ -38,6 +39,8 @@ max_running  = 2                  # 監視モードが作って作業中・queue
 ```
 
 変数は `{{slug}}` `{{branch}}` `{{port}}` `{{path}}` `{{repo}}` です。setup は順に実行し、失敗したらそこで止めて、左ペインに赤で表示します。`[hooks]` のコマンドに値を埋め込むとき、シェルが特別に扱う文字(空白・`$`・`` ` ``・`;` など)を含む値は、単引用符で囲んで 1 語として渡します(`feat/x` のような普通の値は、そのままです)。必要なときは pekoe が囲むので、**`{{…}}` を自分で引用符で囲まないでください**(`createdb "app_{{branch}}"` ではなく、`createdb app_{{branch}}` と書きます。二重引用符の中では、単引用符が効きません)。ブランチ名に、シェルが特別に扱う文字(`$` `(` `)` `;` `|` `{` `}` 空白など)が含まれていると、`pekoe new` が拒否します。`[env]` の値には、引用符を付けません。
+
+`[review] required = false` のリポジトリでは、マージの根拠に独立レビューの合格を求めません。レビューの記録がなければ「不要」として扱い(工程表の review は薄い `-`、Web UI と GUI では `–`)、合格の後に PR の HEAD や差分が変わっても再レビューを求めません。ただし、レビューを頼んだ回は別で、最新のレビューがレビュー中(pending)か不合格(fail)の間はマージ可になりません。書いていなければ `true`(必須)です。設定は毎回読み直すので、すぐに効きます。ファイルが読めない・壊れているときは、必須として扱います。エージェントが自分の条件を緩められないように、この設定はリポジトリの中のファイルには置けません。作業セッションのエージェントは、`pekoe --json ls` の `review_required` で必須かどうかを知ります。`[hooks] test` が空のまま `false` にすると、land でもテストが走らず自動の歯止めがほとんどなくなるので、`pekoe config check` が警告します。
 
 `[worktree] copy` / `clone` のファイルは、本体のチェックアウトから持ってきます。そこで何にも一致しないパターンと、0 バイトのファイルは警告になります。警告は、`pekoe new` と New session の画面の env の行の下、`pekoe --json ls` の `warnings`、エージェントのパネルのタイトルの「N warnings at creation」に表示されます。セッションはそのまま作られます。
 
@@ -150,4 +153,4 @@ ja = "Kyoko"
 - **制限**: GitHub の events にラベルの記録がまだ出ていないうちに見ると、その issue に次の動きがあるまで発火しません(付け直せば見直します)。ラベルごとに新しい順に 100 件より古い issue は見えません。見た issue の記録(state DB の `watch:*`)は消えません
 - pekoed は GitHub に書き込みません(コメント・ラベル・assign はしません)。`gh` がログインしていないと何もしません(pekoed のログに理由が出ます)
 
-`pekoe config check` は `config.toml` と一緒に `repos/*.toml` も確かめます(知らないキー、`[watch]` の値、`[merge] method`)。設計は [orchestration.md の「issue 監視モード」](orchestration.md#issue-監視モード) にあります。
+`pekoe config check` は `config.toml` と一緒に `repos/*.toml` も確かめます(知らないキー、`[watch]` の値、`[merge] method`、`[hooks] test` が空のままの `[review] required = false`)。設計は [orchestration.md の「issue 監視モード」](orchestration.md#issue-監視モード) にあります。

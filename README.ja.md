@@ -418,6 +418,7 @@ DATABASE_URL = "postgres:///app_{{slug}}"
 
 [review]
 gatekeeper = "claude -p '危ない箇所を path:line: text で挙げて'"   # diff を stdin で受ける
+required = true                   # マージに独立レビューの合格を要るとするか(既定 true)。false で不要
 
 [merge]
 method = "merge"                  # 受信箱で merge と答えたときのマージの方法: merge | squash | rebase

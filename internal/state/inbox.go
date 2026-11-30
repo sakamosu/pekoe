@@ -159,6 +159,10 @@ type MergeCond struct {
 	Name   string `json:"name"`
 	OK     bool   `json:"ok"`
 	Detail string `json:"detail"`
+	// NotRequired: met because the repository does not ask for it and there
+	// is nothing to judge (review: [review] required = false and no review
+	// reported). The dashboards draw the stage apart from a passed one.
+	NotRequired bool `json:"not_required,omitempty"`
 }
 
 // InboxReport is the session's latest report without its words (the

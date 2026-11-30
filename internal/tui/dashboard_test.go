@@ -737,3 +737,69 @@ func TestDashboardLatelyAutoClosed(t *testing.T) {
 		t.Fatalf("a plain list: open %d, auto %d, more %d", len(m.dash.ledger), len(m.dash.auto), m.dash.autoMore)
 	}
 }
+
+// A review the repository does not require ([review] required = false) and
+// nobody asked for is a stage of its own (dim "-"), told apart from "not
+// yet" by every icon set and without color; nothing says it needs one.
+func TestDashStagesReviewOptional(t *testing.T) {
+	m, _ := dashModel(t)
+	none := func(pr int) *state.MergeCheck {
+		return &state.MergeCheck{PR: pr, Missing: []string{"ci"}, Conds: []state.MergeCond{
+			{Name: "land", OK: true}, {Name: "review", OK: true, NotRequired: true, Detail: "no independent review (not required in this repository)"},
+			{Name: "ci", Detail: "1 pending"}}}
+	}
+	done := &state.ReportSummary{ID: 1, Status: "done"}
+	open := &state.PRStatus{State: "OPEN", HeadSHA: "def5678", Pass: 3, MergeState: "CLEAN"}
+	rv := func(v string) *state.ReviewSummary {
+		return &state.ReviewSummary{ID: 2, Verdict: v, ReviewedSHA: "abc1234"}
+	}
+	ready := none(42)
+	ready.Ready, ready.Missing = true, []string{}
+	passed := none(42)
+	passed.Conds[1] = state.MergeCond{Name: "review", OK: true, Detail: "pass in report p2"}
+	for _, c := range []struct {
+		name   string
+		s      *state.Session
+		mc     *state.MergeCheck
+		want   [5]int
+		phrase string
+		marks  string
+		ascii  string
+	}{
+		{"no PR", &state.Session{State: state.Done, Report: done}, none(0), [5]int{stOK, stSkip, stNone, stNone, stNone}, "ready to land", "✓-···", "v-..."},
+		{"working", &state.Session{State: state.Running}, none(0), [5]int{stRun, stSkip, stNone, stNone, stNone}, "working", "", ""},
+		{"PR, ready", &state.Session{State: state.Done, PR: 42, PRStatus: open}, ready, [5]int{stOK, stSkip, stOK, stOK, stReady}, "ready to merge", "", ""},
+		{"asked for since the merge check", &state.Session{State: state.Done, Review: rv("pending"), Report: done}, none(0), [5]int{stOK, stRun, stNone, stNone, stNone}, "in review", "", ""},
+		{"failed since the merge check", &state.Session{State: state.Done, Review: rv("fail"), Report: done}, none(0), [5]int{stOK, stFail, stNone, stNone, stNone}, "review failed", "", ""},
+		{"passed", &state.Session{State: state.Done, PR: 42, PRStatus: open, Review: rv("pass")}, passed, [5]int{stOK, stOK, stOK, stOK, stNone}, "", "", ""},
+		{"required", &state.Session{State: state.Done, Report: done}, nil, [5]int{stOK, stNone, stNone, stNone, stNone}, "needs review", "✓····", "v...."},
+	} {
+		c.s.Slug = "feat-x"
+		dashLook(t, m, "none", "unicode")
+		st := dashStages(c.s, c.mc)
+		if st != c.want {
+			t.Errorf("%s: stages %v, want %v", c.name, st, c.want)
+		}
+		if p := ansi.Strip(m.stagePhrase(c.s, st, c.mc)); !strings.HasSuffix(p, c.phrase) {
+			t.Errorf("%s: phrase %q, want %q", c.name, p, c.phrase)
+		}
+		if c.marks == "" {
+			continue
+		}
+		if got := m.stageBar(st, true); got != c.marks {
+			t.Errorf("%s: no color: %q, want %q", c.name, got, c.marks)
+		}
+		dashLook(t, m, "truecolor", "ascii")
+		if got := ansi.Strip(m.stageBar(st, true)); got != c.ascii {
+			t.Errorf("%s: ascii: %q, want %q", c.name, got, c.ascii)
+		}
+		dashLook(t, m, "truecolor", "unicode")
+		want := "▅▅--▁▁▁▁▁▁"
+		if c.mc == nil {
+			want = "▅▅▁▁▁▁▁▁▁▁"
+		}
+		if got := ansi.Strip(m.stageBar(st, true)); got != want {
+			t.Errorf("%s: bar: %q, want %q", c.name, got, want)
+		}
+	}
+}

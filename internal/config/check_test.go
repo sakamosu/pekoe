@@ -424,3 +424,33 @@ func TestWatchSettings(t *testing.T) {
 		t.Fatalf("no label left: %v", ps)
 	}
 }
+
+// [review] required of a repository: unset is true, and false with no
+// test hook is warned about.
+func TestCheckRepoReviewRequired(t *testing.T) {
+	yes, no := true, false
+	for _, c := range []struct {
+		r    Review
+		want bool
+	}{{Review{}, true}, {Review{Required: &yes}, true}, {Review{Required: &no}, false}} {
+		if c.r.RequiredOn() != c.want {
+			t.Errorf("%+v: %v", c.r, c.r.RequiredOn())
+		}
+	}
+	for src, want := range map[string]string{
+		"[review]\nrequired = false\n":                           "review.required: false while [hooks] test is empty",
+		"[hooks]\ntest = \" \"\n[review]\nrequired = false\n":    "review.required: false while [hooks] test is empty",
+		"[hooks]\ntest = \"true\"\n[review]\nrequired = false\n": "",
+		"[review]\nrequired = true\n":                            "",
+		"[review]\ngatekeeper = \"x\"\n":                         "",
+	} {
+		ps := CheckRepo([]byte(src))
+		switch {
+		case want == "" && len(ps) != 0, want != "" && (len(ps) != 1 || ps[0].Fatal || !strings.HasPrefix(ps[0].String(), want)):
+			t.Errorf("%q: %v", src, ps)
+		}
+	}
+	if ps := CheckRepo([]byte("[review]\nrequired = \"no\"\n")); len(ps) != 1 || !ps[0].Fatal {
+		t.Errorf("not a bool: %v", ps)
+	}
+}

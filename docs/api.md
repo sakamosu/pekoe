@@ -233,6 +233,7 @@ TUI がユーザーの打鍵として送るペースト(token あり・`submit` 
   "parent_born": "",               // parent がセッションのとき、作った時点のそのセッションの作成時刻(RFC3339Nano)。同じ slug を後で作り直したセッションを親と取り違えないため(`wait` の `mine`)。セッションでない親(+tapi・human・unknown)では省略
   "report": {"id": 17, "status": "done", "summary": "CSV の空行を飛ばすように直した", "at": "…", "head": "3f2a…"}, // 最新の報告(summary は 1 行目、200 文字まで)
   "review": {"id": 15, "verdict": "pending", "reviewed_sha": "3f2a…", "at": "…"}, // 最新の status: review の報告(pending = レビュー中・pass・fail)。後に別の報告が来ても残る。無ければ省略
+  "review_required": true,         // マージに独立レビューの合格が要るか(リポジトリの設定の [review] required、既定 true)。session.list と session.get では常に入り(false も省かない)、呼ぶたびに設定を読む(読めない・壊れていれば true)。イベントなどほかの所では省略。無いもの(古い pekoed を含む)は必須と読む
   "request": 4,                    // 結んだ依頼の id(pekoe new --request、ledger.link)。無ければ省略
   "origin": 4,                     // セッションを作った依頼の id(pekoe new --request)。後の ledger.link では変わらない。無ければ省略(手で作った・これを記録する前に作ったセッション。後者は request を作った依頼とみなし、最初の ledger.link のときに origin に移す)
   "later": [7],                    // 作った後に ledger.link で結んだ依頼の id(結んだ順。origin は入れない)。無ければ省略
@@ -513,7 +514,7 @@ pekoed は `pekoe land` 済みのセッション(`landing`。push して PR を�
 | 条件(`name`) | 揃っている |
 | --- | --- |
 | `land` | `pekoe land` が PR を作った(`landing`)、PR が `OPEN` |
-| `review` | 最新の `status: review` の報告が `verdict: pass` で(`pending` は揃わない)、その `reviewed_sha` が PR の HEAD(`pr_status.head_sha`)と同じ(短い SHA は前方一致)か、PR の HEAD と差分の中身が同じ(下) |
+| `review` | 最新の `status: review` の報告が `verdict: pass` で(`pending` は揃わない)、その `reviewed_sha` が PR の HEAD(`pr_status.head_sha`)と同じ(短い SHA は前方一致)か、PR の HEAD と差分の中身が同じ(下)。リポジトリの設定が `[review] required = false` なら、報告が無くても(`not_required: true`)、最新が pass なら HEAD や差分が変わっていても揃う。最新が `pending`・`fail` なら揃わない(下) |
 | `ci` | PR の HEAD のチェックに失敗も実行中もない。チェックが 1 件も無い PR(CI の無いリポジトリ)は「該当なし」で揃う(`detail` は `no CI checks (not required)`)。チェックがあって全部 skip・キャンセルなどで通ったものが 0 件なら揃わない |
 | `merge_state` | `pr_status.merge_state` が `CLEAN` |
 | `conflicts` | 衝突予報(`overlaps`)に `conflict` がない(自動で合わさる重なりはよい) |
@@ -536,11 +537,13 @@ pekoed は `pekoe land` 済みのセッション(`landing`。push して PR を�
   ],
   "missing": ["review", "after", "settled"],     // 揃っていない条件の name(conds の順)
   "review_stale": false,              // 最新のレビューは pass だが、PR の HEAD がレビューしたものと中身の違う変更になっている(再レビューが要る)。無ければ省く
+  // conds の要素の "not_required": true は、リポジトリの設定で求めておらず、判定するものも無いので揃っている印(今は review だけ。無ければ省く)
   "inbox": 0                          // 開いている根拠の項目の id(merge.check だけ。無ければ省く)
 }
 ```
 
 - **review が見る報告**: そのセッションに付いた報告(`report.list {slug}`)だけ。`report.post` は呼び出し元のセッションにしか書けないので、作業セッションの中のサブエージェント(U3 の (a)。窓が同じなのでそのセッションに付く)の合格は数えるが、別のセッション(`pekoe new review/<slug>`。U3 の (b))が出した合格はそのレビューのセッションに付き、数えない。その場合 `review` は `no independent review reported` のまま揃わず、根拠の項目は作られない(人は項目なしでマージできる)。別のセッションのレビューを数えるかは、U3 の (b) を実際に使い始めてから決める(docs/orchestration.md の段階 3 の「実装:」)
+- **review が必須でないリポジトリ**: `repos/<repo-id>.toml` の `[review] required = false`(既定 true)。`review` は、報告が無ければ揃う(`ok: true`・`not_required: true`・`no independent review (not required in this repository)`)、最新が pass なら `reviewed_sha` が PR の HEAD と違っても揃う(`review_stale` は付かない)、最新が `pending`・`fail` なら揃わない(頼んだレビューは終わるまで待つ)。設定は判定のたびに読む(マージの前の確かめ直しも)。ファイルが読めない・壊れているときは必須として判定する
 - **rebase の後の合格の引き継ぎ**: `pekoe land` は `origin/<base>` に rebase してから push するので、レビューした後に land すると PR の HEAD の SHA が変わる。`reviewed_sha` と PR の HEAD が違うとき、pekoed はレビューしたコミットの変更(base(`origin/<base>`、無ければ `<base>`)との merge-base から)を、PR の HEAD の merge-base に rebase と同じ 3-way マージで載せ直し(`git merge-tree --write-tree`。worktree にも ref にも触らない)、できた tree が PR の HEAD の tree と完全に一致したときだけ合格を引き継ぐ(`detail` は「… は rebase し直しただけで差分の中身が同じ」)。ファイル・バイト・場所のどれかが違えば(同じ行を文脈の同じ別の場所に足したものも)揃わず、`review_stale: true` で「再レビューが要る」と出る。載せ直しが衝突したときは、衝突がすべて「両側が同じ場所に行を足しただけ」(diff3 で base 側が空。同じファイルの末尾に、base とレビューした変更がそれぞれテストを足したなど)で、PR の HEAD がその両方をそのまま(どちらかを先に)残し、ほかに何も変えていないときだけ同じと見なす。両側が同じ行を書き換えた衝突(解決した行はどちらにも無い新しい文になる)・片側がファイルを消した・名前を変えた衝突、衝突したファイルのどれかの版に衝突マーカーに似た行(`<<<<<<<` などで始まる行)があるもの(git の印と見分けられない)は揃わない。PR の HEAD がこの worktree に無い(よそから push された)など比べられないときも揃わず、`detail` に比べられなかった理由が出る(安全側)。結果はコミットの組と、そのときの base(`origin/<base>`)のコミットごとに覚える(読んだ `origin/<base>` が古くて違うと出ても、base が進めば比べ直す)。引き継ぐのは「レビューした変更と同じ変更」であることまでで、新しい base との組み合わせは(CI のあるリポジトリなら)CI が確かめる
 - `conds` は上の表の順で常に 7 つ。`detail` は pekoed が書く 1 行(英語)。`review` の `detail` には誰のレビューか(作者のセッションの中のレビューならそう書く。docs/orchestration.md の U3)を入れる
 - **判定のログ**: `pekoe land` の後のセッションの判定(揃った、または揃っていない条件と `detail`)は、変わるたびに pekoed.log に 1 行出る(`merge evidence feat-csv: PR #42 HEAD 3f2a1b0: not ready: ci: 1 pending`・`…: evidence ready`)。`merge.check` は landed になったセッションを出さないので、項目が出なかった理由はマージの後はここで読む

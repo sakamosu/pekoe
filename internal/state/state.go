@@ -174,6 +174,12 @@ type Session struct {
 	// review): started (verdict pending), passed or failed, and the commit.
 	// It stays when later reports (done, progress) come in.
 	Review *ReviewSummary `json:"review,omitempty"`
+	// ReviewRequired: the session's repository asks for an independent
+	// review ([review] required of its repos/<id>.toml, true by default).
+	// Read from the file for each session.list and session.get, and only
+	// there: nil anywhere else, and from a pekoed before it (read nil as
+	// required). A pointer, so that false is told and not taken for unset.
+	ReviewRequired *bool `json:"review_required,omitempty"`
 	// Request is the ledger entry the session works on (pekoe new
 	// --request; daemon/ledger.go). 0: none.
 	Request int64 `json:"request,omitempty"`

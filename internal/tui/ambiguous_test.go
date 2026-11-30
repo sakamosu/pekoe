@@ -31,9 +31,10 @@ func TestDashBarNotWide(t *testing.T) {
 	glyphguard.Check(t, []glyphguard.Use{
 		{Where: "barFull", Glyph: barFull},
 		{Where: "barEmpty", Glyph: barEmpty},
+		{Where: "barSkip", Glyph: barSkip},
 	}, nil)
-	if w(barFull) != 1 || w(barEmpty) != 1 || barFull == barEmpty {
-		t.Errorf("bar cells %q %q: one cell each, and told apart without color", barFull, barEmpty)
+	if w(barFull) != 1 || w(barEmpty) != 1 || w(barSkip) != 1 || barFull == barEmpty || barSkip == barEmpty {
+		t.Errorf("bar cells %q %q %q: one cell each, and told apart without color", barFull, barEmpty, barSkip)
 	}
 }
 

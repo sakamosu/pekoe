@@ -195,7 +195,7 @@ a.card:active, .more-row:active { background: var(--select); }
 .req .rq { margin-top: 2px; font-size: 13px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* the five steps: a dot each, joined by a line, the name under the dot.
    done ✓ · under way ◉ ok · the person's turn ◉ warn · failed ✗ · not
-   reached: an empty dashed dot. The line into a step is solid once the
+   required – dim · not reached: an empty dashed dot. The line into a step is solid once the
    step is reached, dashed before (marks.js stepper) */
 .stepper { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 12px 0 0; padding: 0; list-style: none; }
 .sp { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
@@ -203,7 +203,7 @@ a.card:active, .more-row:active { background: var(--select); }
   content: ""; position: absolute; top: 10px; left: -50%; right: 50%;
   border-top: 1px solid var(--dim);
 }
-.sp.st-todo::before { border-top-style: dashed; border-top-color: var(--border); }
+.sp.st-todo::before, .sp.st-skip::before { border-top-style: dashed; border-top-color: var(--border); }
 .sp .dot {
   position: relative; z-index: 1; display: grid; place-items: center;
   width: 21px; height: 21px; border-radius: 50%;
@@ -215,8 +215,9 @@ a.card:active, .more-row:active { background: var(--select); }
 .st-now .dot { color: var(--ok); border-color: var(--ok); }
 .st-you .dot { color: var(--warn); border-color: var(--warn); }
 .st-fail .dot { color: var(--err); border-color: var(--err); }
-.st-todo .dot { border-style: dashed; }
-.st-todo .sn { color: var(--dim); }
+.st-todo .dot, .st-skip .dot { border-style: dashed; }
+.st-skip .dot { color: var(--dim); }
+.st-todo .sn, .st-skip .sn { color: var(--dim); }
 .st-you .sn { color: var(--warn); }
 .st-fail .sn { color: var(--err); }
 
@@ -547,7 +548,7 @@ a.card:active, .more-row:active { background: var(--select); }
 .row-s:active { background: var(--select); }
 .flow .steps { margin: 0 12px 0 calc(12px + 1.2em + 8px); font-size: 12px; display: flex; flex-wrap: wrap; gap: 2px 4px; }
 .flow .arrow { color: var(--dim); }
-.step.st-todo { color: var(--dim); }
+.step.st-todo, .step.st-skip { color: var(--dim); }
 .flow .miss { margin: 2px 12px 4px calc(12px + 1.2em + 8px); font-size: 12px; color: var(--dim); overflow-wrap: anywhere; }
 
 /* ---- tapi: the bar carries the face, the name, the state, Chat | Screen ---- */

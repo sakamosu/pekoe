@@ -477,8 +477,8 @@ body.pane-resizing { cursor: col-resize; user-select: none; }
 .b-done .pl-sym { color: var(--secondary); }
 .b-now { border-color: var(--ok); }
 .b-now .pl-sym { color: var(--ok); }
-.b-todo { border-style: dashed; }
-.b-todo .pl-sym { color: var(--dim); }
+.b-todo, .b-skip { border-style: dashed; }
+.b-todo .pl-sym, .b-skip .pl-sym { color: var(--dim); }
 .b-fail { border-color: var(--err); }
 .b-fail .pl-sym { color: var(--err); }
 .b-you { border-color: var(--warn); }

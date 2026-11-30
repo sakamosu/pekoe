@@ -25,6 +25,7 @@ DATABASE_URL = "postgres:///app_{{slug}}"
 
 [review]
 gatekeeper = "claude -p 'list risky spots as path:line: text'"   # gets the diff on stdin
+required = true                   # a merge needs an independent review's pass (default true); false: not needed
 
 [merge]
 method = "merge"                  # how pekoed merges when you answer "merge" in the inbox: merge | squash | rebase
@@ -38,6 +39,8 @@ max_running  = 2                  # cap on the sessions watch mode started that 
 ```
 
 Variables are `{{slug}}` `{{branch}}` `{{port}}` `{{path}}` `{{repo}}`. setup runs in order and stops at the first failure, shown in red in the left pane. When a value is put into a `[hooks]` command, values containing characters the shell treats specially (spaces, `$`, `` ` ``, `;` and so on) are single-quoted and passed as one word (ordinary values like `feat/x` are left as they are). pekoe adds the quotes when needed, so **do not put `{{…}}` inside quotes of your own** (`createdb app_{{branch}}`, not `createdb "app_{{branch}}"`: inside double quotes the single quotes do nothing). `pekoe new` refuses branch names with characters the shell treats specially (`$` `(` `)` `;` `|` `{` `}`, spaces and so on). Values in `[env]` are never quoted.
+
+With `[review] required = false`, a merge in that repository needs no independent review. With none reported, the review counts as not required (a dim `-` in the pipeline's review stage, `–` in the Web UI and the GUI), and a pass stays a pass when the PR's head or its diff changes: no re-review is asked for. A review that was asked for is different: while the latest one is under way (pending) or failed, the PR is not ready to merge. Unset is `true` (required). The file is read each time, so a change takes effect at once; a file that cannot be read or does not parse counts as required. The setting cannot live in a file inside the repository, so that an agent cannot loosen its own gate. A work session's agent learns it from `review_required` in `pekoe --json ls`. With `[hooks] test` empty, `false` leaves hardly any automatic check (land runs no test either), so `pekoe config check` warns.
 
 The files in `[worktree] copy` / `clone` come from the main checkout. A pattern that matches nothing there, or a file there that is empty (0 bytes), is a warning: under the env step of `pekoe new` and the New session dialog, in `warnings` of `pekoe --json ls`, and as "N warnings at creation" in the agent panel's title. The session is created all the same.
 
@@ -150,4 +153,4 @@ For a repository whose `repos/<repo-id>.toml` has `[watch] enable = true`, pekoe
 - **Limits**: an issue looked at before GitHub's events show the label stays unfired until something else happens to it (put the label back on to have it looked at again). Only the newest 100 issues per label are seen. The records of the issues looked at (`watch:*` in the state DB) are never removed
 - pekoed writes nothing to GitHub (no comments, labels or assignees). Without `gh` logged in it does nothing (pekoed's log says why)
 
-`pekoe config check` checks `repos/*.toml` along with `config.toml` (unknown keys, `[watch]`, `[merge] method`). The design is in [orchestration.md, 「issue 監視モード」](orchestration.md#issue-監視モード) (Japanese).
+`pekoe config check` checks `repos/*.toml` along with `config.toml` (unknown keys, `[watch]`, `[merge] method`, `[review] required = false` with an empty `[hooks] test`). The design is in [orchestration.md, 「issue 監視モード」](orchestration.md#issue-監視モード) (Japanese).

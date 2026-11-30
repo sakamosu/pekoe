@@ -205,8 +205,14 @@ func (d *Daemon) hList(p listP) (any, error) {
 	}
 	d.mu.Unlock()
 	out := make([]*state.Session, 0, len(slugs))
+	required := map[string]*bool{} // by repository: each file is read once
 	for _, k := range slugs {
 		if s, err := d.snapshot(k); err == nil {
+			if required[s.RepoID] == nil {
+				r := reviewRequired(s.RepoID)
+				required[s.RepoID] = &r
+			}
+			s.ReviewRequired = required[s.RepoID]
 			out = append(out, s)
 		}
 	}
@@ -217,6 +223,16 @@ func (d *Daemon) hList(p listP) (any, error) {
 		return out[i].Slug < out[j].Slug
 	})
 	return out, nil
+}
+
+func (d *Daemon) hGet(p slugP) (any, error) {
+	s, err := d.snapshot(p.Slug)
+	if err != nil {
+		return nil, err
+	}
+	r := reviewRequired(s.RepoID)
+	s.ReviewRequired = &r
+	return s, nil
 }
 
 // ---- restore after daemon restart ----
