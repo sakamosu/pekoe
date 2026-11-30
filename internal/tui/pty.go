@@ -164,8 +164,8 @@ func (m *model) ptySend(p pty, k tea.KeyMsg) tea.Cmd {
 }
 
 // ptyKeys writes raw keys ("hex" or "keys") to the pty, in order. Its
-// errors are dropped: a mouse motion or a wheel notch that missed is not
-// worth an error line each.
+// errors are dropped: a mouse motion that missed is not worth an error line
+// each.
 func (m *model) ptyKeys(p pty, params map[string]any) tea.Cmd {
 	if p.call == nil {
 		return nil
@@ -465,17 +465,16 @@ func (m *model) ptyMouse(ev tea.MouseMsg, x, y int, p pty) tea.Cmd {
 		if !ok && ev.Action == tea.MouseActionPress && !wheel {
 			return nil // a click on a card or the unread line: nothing of the program's is there
 		}
+		if wheel {
+			return m.ptyWheelMouse(p, ev, x, line)
+		}
 		if hex := sgrMouse(ev, x, line); hex != nil {
 			return m.ptyKeys(p, map[string]any{"hex": hex})
 		}
 		return nil
 	}
 	if wheel && sc.AltScreen {
-		k := "Up"
-		if ev.Button == tea.MouseButtonWheelDown {
-			k = "Down"
-		}
-		return m.ptyKeys(p, map[string]any{"keys": []string{k}})
+		return m.ptyWheelKeys(p, ev.Button == tea.MouseButtonWheelUp)
 	}
 	return nil
 }

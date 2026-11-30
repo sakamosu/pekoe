@@ -22,14 +22,32 @@ const orderWait = 3 * time.Second
 type ptyOrder struct {
 	mu   sync.Mutex
 	last chan struct{} // closed when the latest queued write is done
+	// wheel is the latest queued write when it sends wheel notches and
+	// still takes more (wheel.go)
+	wheel *wheelRun
 }
 
 func (o *ptyOrder) take() (prev, done chan struct{}) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	return o.takeLocked()
+}
+
+func (o *ptyOrder) takeLocked() (prev, done chan struct{}) {
 	prev, done = o.last, make(chan struct{})
-	o.last = done
+	o.last, o.wheel = done, nil
 	return prev, done
+}
+
+// waitPrev waits for the write before, orderWait at most.
+func waitPrev(prev chan struct{}) {
+	if prev == nil {
+		return
+	}
+	select {
+	case <-prev:
+	case <-time.After(orderWait):
+	}
 }
 
 // inOrder returns a command running call after every pty write queued
@@ -40,12 +58,7 @@ func (m *model) inOrder(call func() error) tea.Cmd {
 	}
 	prev, done := m.order.take()
 	return func() tea.Msg {
-		if prev != nil {
-			select {
-			case <-prev:
-			case <-time.After(orderWait):
-			}
-		}
+		waitPrev(prev)
 		err := call()
 		close(done)
 		if err != nil {
