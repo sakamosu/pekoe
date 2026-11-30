@@ -172,6 +172,7 @@ type model struct {
 	chat  chatState  // tapi chat in the main panel (chat.go)
 	dash  dashState  // the dashboard on the tapi row (dashboard.go)
 	voice voiceState // pekoe voice: the pill, the focus sent, <prefix> m (voice.go)
+	wheel *wheelHold // wheel notches held before Update (wheel.go); a pointer, as order
 	order *ptyOrder  // keys reach the ptys in the order typed (order.go); a pointer so the tour can copy the model
 
 	spinning bool     // the 80 ms spinner tick is scheduled
@@ -235,6 +236,7 @@ func newModel(cl *client.Client, cwd string) *model {
 		sentImages: map[int64]bool{},
 		ime:        &imeCursor{},
 		shown:      &shownSlug{},
+		wheel:      &wheelHold{},
 	}
 	m.width, m.height = TermSize()
 	m.newTapi()
@@ -254,9 +256,13 @@ func Run(cl *client.Client, cwd string) error {
 	m.buildTapi()
 	opts := []tea.ProgramOption{tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithReportFocus(),
 		tea.WithOutput(imeWriter{File: os.Stdout, cur: m.ime})}
-	if kittyEnabled() {
-		opts = append(opts, tea.WithFilter(kittyFilter))
-	}
+	kitty := kittyEnabled()
+	opts = append(opts, tea.WithFilter(func(tm tea.Model, msg tea.Msg) tea.Msg {
+		if kitty {
+			msg = kittyFilter(tm, msg)
+		}
+		return m.wheelFilter(msg)
+	}))
 	p := tea.NewProgram(m, opts...)
 	go pump(cl, p, m.shown)
 	_, err := p.Run()
@@ -561,7 +567,15 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if _, ok := msg.(tea.FocusMsg); ok {
 		m.lastKeyAt = time.Now() // back at the terminal: a popup waits for a pause from here
 	}
+	held := m.wheelRelease() // the notches held back came before msg
 	switch msg := msg.(type) {
+	case wheelFlushMsg:
+		cmd = m.wheelTick() // notches were held: hold the next ones too
+	case tea.MouseMsg:
+		_, cmd = m.route(msg)
+		if isWheel(msg) && !m.wheel.ticking && m.wheelOverPty(msg) {
+			cmd = tea.Batch(cmd, m.wheelTick())
+		}
 	case tea.KeyMsg:
 		m.lastKeyAt = time.Now()
 		keys, wait := m.guard.feed(msg)
@@ -579,7 +593,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.disarmUnderModal()
 	m.syncNarrowTab()
 	m.tipSync()
-	return m, tea.Batch(cmd, m.previewSync(), m.repoSync(), m.unzoomIfLeft(), m.voiceFocusSync())
+	return m, tea.Batch(held, cmd, m.previewSync(), m.repoSync(), m.unzoomIfLeft(), m.voiceFocusSync())
 }
 
 func (m *model) routeKeys(keys []tea.KeyMsg) tea.Cmd {
