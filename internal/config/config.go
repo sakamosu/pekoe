@@ -18,6 +18,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"pekoe/internal/paths"
+	"pekoe/internal/voice/backend"
 )
 
 type Worktree struct {
@@ -455,8 +456,11 @@ type Voice struct {
 	Lang   string `toml:"lang"` // auto | ja | en
 	// Backend and Fallback name the bundled "say" or a [voice.backends]
 	// entry (PATH is never searched). Fallback unset is "say"; "" is none.
-	Backend        string            `toml:"backend"`
-	Fallback       *string           `toml:"fallback"`
+	Backend  string  `toml:"backend"`
+	Fallback *string `toml:"fallback"`
+	// SynthTimeout is how long an external backend may take for one
+	// sentence (a Go duration, 1s-20s, default 10s; not the bundled say).
+	SynthTimeout   string            `toml:"synth_timeout"`
 	FocusMode      string            `toml:"focus_mode"`      // read | narrate | mute
 	BackgroundMode string            `toml:"background_mode"` // read | narrate | mute
 	Read           VoiceRead         `toml:"read"`
@@ -488,6 +492,13 @@ const (
 	MaxVoiceSentences         = 50
 	DefaultVoiceTurnSentences = 10
 	MaxVoiceTurnSentences     = 100
+
+	// [voice] synth_timeout. The upper limit keeps a sentence that times
+	// out, and then is said with the fallback, within the queue's 30 seconds
+	// (docs/voice.md 8 Q6).
+	DefaultVoiceSynthTimeout = backend.ExternalSynthTimeout
+	MinVoiceSynthTimeout     = time.Second
+	MaxVoiceSynthTimeout     = 20 * time.Second
 )
 
 // VoiceModes are what focus_mode and background_mode take.
@@ -521,6 +532,16 @@ func (v Voice) FallbackName() string {
 		return DefaultVoiceBackend
 	}
 	return strings.TrimSpace(*v.Fallback)
+}
+
+// SynthTime is synth_timeout as used: the default when unset, unreadable or
+// out of range.
+func (v Voice) SynthTime() time.Duration {
+	d, err := time.ParseDuration(strings.TrimSpace(v.SynthTimeout))
+	if err != nil || d < MinVoiceSynthTimeout || d > MaxVoiceSynthTimeout {
+		return DefaultVoiceSynthTimeout
+	}
+	return d
 }
 
 func voiceMode(m, def string) string {

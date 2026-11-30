@@ -119,6 +119,7 @@ enable = false              # off by default: while off nothing is said, no back
 lang = "auto"               # auto (LC_ALL, LC_MESSAGES, LANG) | ja | en
 backend = "say"             # "say" (bundled, macOS's say) or a name in [voice.backends]; PATH is never searched
 fallback = "say"            # used when backend cannot be; "" for none
+synth_timeout = "10s"       # how long an external backend may take for one sentence (1s-20s; say has 3s)
 focus_mode = "read"         # the session shown in the TUI: read | narrate | mute (read also reads Claude Code's replies aloud)
 background_mode = "narrate" # the other sessions: read | narrate | mute
 [voice.read]                # how much of a reply read says (code, tables, URLs and paths are skipped)
@@ -133,7 +134,7 @@ voicevox = "/opt/homebrew/bin/pekoe-voice-voicevox"
 ja = "Kyoko"
 ```
 
-The durations (`[notify]`, `[mascot] sleep_after`, `[pr] poll_every`, `[cleanup] stale_after`, `[gui] session_ttl`) are Go durations (`30s`, `2m`, `1h30m`); an empty or unreadable value is the default, one below the minimum is the minimum.
+The durations (`[notify]`, `[mascot] sleep_after`, `[pr] poll_every`, `[cleanup] stale_after`, `[gui] session_ttl`, `[voice] synth_timeout`) are Go durations (`30s`, `2m`, `1h30m`); an empty or unreadable value is the default, one below the minimum is the minimum (`synth_timeout` out of its range is the default).
 
 Saved changes apply without a restart: pekoed reads `config.toml` again within a second of a change, and the TUI follows. `[voice]` is taken up as a whole: a change stops what is being said and starts voice again from the states as they are. `[http] port`, `[web]` and `[sandbox]` are the exception: they keep the value pekoed started with until `pekoe daemon restart` (the TUI's message line and `pekoe daemon status` name them). A file that doesn't read leaves the settings as they were, and the TUI says why. `pekoe config check` lists unknown keys and values pekoe doesn't take ([Commands](commands.en.md)).
 

@@ -107,6 +107,7 @@ var KeyDocs = map[string]string{
 	"voice.lang":            "auto (LC_ALL, LC_MESSAGES, LANG) | ja | en",
 	"voice.backend":         "\"say\" (bundled) or a name in [voice.backends]; PATH is never searched",
 	"voice.fallback":        "used when backend cannot be: \"say\" or a name in [voice.backends]; \"\" for none",
+	"voice.synth_timeout":   "how long an external backend may take for one sentence (1s-20s); the bundled say has 3s",
 	"voice.focus_mode":      "the session shown in the TUI: read | narrate | mute (read speaks as narrate until it is built)",
 	"voice.background_mode": "the other sessions: read | narrate | mute",
 	"voice.read":            "max_sentences (1-50) of a message and max_turn_sentences (1-100) of a turn read aloud, and skip (code | table | url | path)",

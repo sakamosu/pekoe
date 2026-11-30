@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // [voice] unset is off, with the bundled say as backend and fallback.
@@ -169,5 +170,40 @@ func TestVoiceBackendTrimmed(t *testing.T) {
 	g, _ = ParseGlobal([]byte("[voice]\nbackend = \"  \"\n"))
 	if b := g.Voice.BackendName(); b != "say" {
 		t.Fatalf("blank backend %q", b)
+	}
+}
+
+// [voice] synth_timeout: 10 seconds unless a duration of 1 to 20 seconds;
+// check names any other value, show has the one used.
+func TestVoiceSynthTimeout(t *testing.T) {
+	for _, c := range []struct {
+		val  string
+		want time.Duration
+		ok   bool
+	}{
+		{"", 10 * time.Second, true},
+		{" 12s ", 12 * time.Second, true},
+		{"1s", time.Second, true},
+		{"20s", 20 * time.Second, true},
+		{"1500ms", 1500 * time.Millisecond, true},
+		{"999ms", 10 * time.Second, false},
+		{"20001ms", 10 * time.Second, false},
+		{"0s", 10 * time.Second, false},
+		{"-5s", 10 * time.Second, false},
+		{"10", 10 * time.Second, false},
+		{"soon", 10 * time.Second, false},
+	} {
+		src := []byte("[voice]\nsynth_timeout = \"" + c.val + "\"\n")
+		g, err := ParseGlobal(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := g.Voice.SynthTime(); got != c.want {
+			t.Errorf("%q: %s, want %s", c.val, got, c.want)
+		}
+		ps := problems(Check(src))
+		if bad := strings.Contains(ps, "voice.synth_timeout: ") && strings.Contains(ps, "between 1s and 20s (10s is used)"); bad == c.ok || (c.ok && ps != "") {
+			t.Errorf("%q: check says %q", c.val, ps)
+		}
 	}
 }

@@ -270,8 +270,8 @@ func TestBothUnusable(t *testing.T) {
 }
 
 // Failover (called by the speech queue after repeated failures) switches
-// to the fallback once; after RecheckAfter the configured backend is asked
-// again and used when it passes.
+// to the fallback once; RecheckSoon after it the configured backend is asked
+// again and used when it passes; when its check fails, RecheckAfter later.
 func TestFailoverAndRecheck(t *testing.T) {
 	w := newPathWorld(t)
 	flaky := fakeBackend(t, t.TempDir(), "fake-flaky")
@@ -299,12 +299,20 @@ func TestFailoverAndRecheck(t *testing.T) {
 	if _, err := e.Synth(ctx, "y", "tapi", "ja"); err != nil {
 		t.Fatal(err)
 	}
-	// still broken after 5 minutes: stays on the fallback
-	now = now.Add(RecheckAfter)
+	checks := func() int { return strings.Count(marked(flaky), "check\n") }
+	before := checks()
+	now = now.Add(RecheckSoon - time.Second)
+	e.Synth(ctx, "y2", "tapi", "ja")
+	e.wait()
+	if checks() != before {
+		t.Fatal("asked again before RecheckSoon")
+	}
+	// still broken then: stays on the fallback, the next is RecheckAfter away
+	now = now.Add(time.Second)
 	e.Synth(ctx, "z", "tapi", "ja")
 	e.wait()
-	if e.Status().Using != "say" {
-		t.Fatal("went back to a broken backend")
+	if e.Status().Using != "say" || checks() != before+1 {
+		t.Fatalf("went back to a broken backend, or did not ask it (%d checks)", checks()-before)
 	}
 	// mended: 4 minutes is not yet, 5 more is
 	os.Remove(flaky + ".broken")
@@ -553,10 +561,11 @@ func TestSynthCacheVariant(t *testing.T) {
 	}
 }
 
-// At most MaxSynth synth calls run at once through the engine.
-func TestEngineLimitsParallelSynth(t *testing.T) {
+// MaxSynth synth calls of the bundled say run at once through the engine.
+func TestEngineSayInParallel(t *testing.T) {
 	w := newPathWorld(t)
-	e := New(w.opts("pair", "", map[string]string{"pair": fakeBackend(t, t.TempDir(), "fake-pair")}))
+	w.self = fakeBackend(t, t.TempDir(), "fake-pekoe-pair")
+	e := New(w.opts("say", "", nil))
 	var wg sync.WaitGroup
 	errs := make([]error, 2)
 	for i := range 2 {
@@ -574,6 +583,182 @@ func TestEngineLimitsParallelSynth(t *testing.T) {
 	}
 	if cap(e.sem) != 2 {
 		t.Fatalf("limit %d", cap(e.sem))
+	}
+}
+
+// slowWorld is an engine on an external backend whose synth takes d, with
+// limit for its synth.
+func slowWorld(t *testing.T, d, limit time.Duration) (e *Engine, w *pathWorld, fake string) {
+	t.Helper()
+	w = newPathWorld(t)
+	fake = fakeBackend(t, t.TempDir(), "fake-slowsynth")
+	os.WriteFile(fake+".slow", []byte(d.String()), 0o600)
+	o := w.opts("vv", "say", map[string]string{"vv": fake})
+	o.SynthTimeout = limit
+	e = New(o)
+	if err := e.Select(context.Background()); err != nil || e.Status().Using != "vv" {
+		t.Fatalf("%v %+v", err, e.Status())
+	}
+	return e, w, fake
+}
+
+func (w *pathWorld) noTmp(t *testing.T) {
+	t.Helper()
+	if ents, _ := os.ReadDir(filepath.Join(w.data, "voice", "tmp")); len(ents) != 0 {
+		t.Errorf("left in voice/tmp: %v", ents)
+	}
+}
+
+// An external backend has SynthTimeout, not the bundled say's time: a slow
+// synth within it works, one past it is stopped and offered the fallback.
+func TestExternalSynthTimeout(t *testing.T) {
+	e, w, fake := slowWorld(t, 800*time.Millisecond, 4*time.Second)
+	p, err := e.Synth(context.Background(), "x", ReaderVoice, "ja")
+	if err != nil {
+		t.Fatalf("a synth within synth_timeout failed: %v", err)
+	}
+	e.Release(p)
+	os.WriteFile(fake+".slow", []byte("60s"), 0o600)
+	e.o.SynthTimeout = MinSynthTime
+	e.using.Timeouts.Synth = e.o.SynthTimeout
+	_, err = e.Synth(context.Background(), "x", ReaderVoice, "ja")
+	var be *Error
+	if !errors.As(err, &be) || !be.Timeout || !strings.Contains(err.Error(), "timed out after 1s") {
+		t.Fatalf("want vv's time-out, got %v", err)
+	}
+	if _, name, s := e.FallbackFor(err); name != "say" || s == nil {
+		t.Fatal("no fallback offered")
+	}
+	if _, err := os.Stat(fake + ".busy"); err == nil {
+		t.Error("the stopped backend still runs")
+	}
+	w.noTmp(t)
+}
+
+// Resolve: synth_timeout (10s unset) for an external backend, the
+// protocol's 3 seconds for the bundled say whatever it is.
+func TestResolveSynthTimeout(t *testing.T) {
+	w := newPathWorld(t)
+	o := w.opts("vv", "say", map[string]string{"vv": fakeBackend(t, t.TempDir(), "fake-ok")})
+	o.Timeouts = Timeouts{}
+	for _, c := range []struct{ set, ext time.Duration }{{0, 10 * time.Second}, {7 * time.Second, 7 * time.Second}} {
+		o.SynthTimeout = c.set
+		for name, want := range map[string]time.Duration{"vv": c.ext, "say": 3 * time.Second} {
+			b, err := Resolve(name, o)
+			if err != nil || b.Timeouts.Synth != want {
+				t.Errorf("%s with %s: %v %v", name, c.set, b, err)
+			}
+		}
+	}
+}
+
+// One synth of an external backend runs at a time, and the wait for it is
+// not taken off the next one's time.
+func TestExternalSynthOneAtATime(t *testing.T) {
+	e, _, fake := slowWorld(t, 600*time.Millisecond, 2*time.Second)
+	var wg sync.WaitGroup
+	errs := make([]error, 4) // 2.4s in all, past one's 2s
+	for i := range errs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, errs[i] = e.Synth(context.Background(), "x"+string(rune('a'+i)), ReaderVoice, "ja")
+		}()
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := os.Stat(fake + ".overlap"); err == nil {
+		t.Error("two synths ran at once")
+	}
+}
+
+// Giving a call up leaves nothing behind: one waiting for the slot returns
+// at once without running; one running is stopped, and the next starts only
+// after it ended. The bundled say does not wait for either.
+func TestExternalSynthGivenUp(t *testing.T) {
+	e, _, fake := slowWorld(t, 60*time.Second, 30*time.Second)
+	synths := func() int { return strings.Count("\n"+marked(fake), "\nsynth ") }
+	run := func() (context.CancelFunc, chan error) {
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() {
+			_, err := e.Synth(ctx, "x", ReaderVoice, "ja")
+			done <- err
+		}()
+		return cancel, done
+	}
+	returns := func(what string, done chan error) error {
+		t.Helper()
+		select {
+		case err := <-done:
+			return err
+		case <-time.After(5 * time.Second):
+			t.Fatal(what + " did not return")
+			return nil
+		}
+	}
+	cancel1, done1 := run()
+	defer cancel1()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if _, err := os.Stat(fake + ".busy"); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the first synth did not start")
+		}
+	}
+	cancel2, done2 := run()
+	time.Sleep(50 * time.Millisecond)
+	cancel2()
+	err := returns("the waiting call", done2)
+	var be *Error
+	if !errors.As(err, &be) || be.Backend != "vv" {
+		t.Errorf("the waiting call: %v", err)
+	}
+	if n := synths(); n != 1 {
+		t.Errorf("%d synths run, want the first only", n)
+	}
+	if _, _, s := e.FallbackFor(err); s == nil {
+		t.Error("no fallback")
+	} else if p, err := s(context.Background(), "x", ReaderVoice, "ja"); err != nil {
+		t.Errorf("the fallback waited for the external slot: %v", err)
+	} else {
+		e.Release(p)
+	}
+	os.WriteFile(fake+".slow", []byte("10ms"), 0o600) // for the next one
+	_, done3 := run()
+	cancel1()
+	if err := returns("the running call", done1); err == nil {
+		t.Error("the given-up call succeeded")
+	}
+	if err := returns("the next call", done3); err != nil {
+		t.Errorf("the next call: %v", err)
+	}
+	if _, err := os.Stat(fake + ".overlap"); err == nil {
+		t.Error("the next call started before the given-up one ended")
+	}
+	if n := synths(); n != 2 {
+		t.Errorf("%d synths, want 2", n)
+	}
+}
+
+// PEKOE_VOICE_SYNTH_TIMEOUT_MS through the engine: an external backend is
+// told synth_timeout.
+func TestExternalSynthTimeoutEnv(t *testing.T) {
+	w := newPathWorld(t)
+	fake := fakeBackend(t, t.TempDir(), "fake-env")
+	o := w.opts("vv", "", map[string]string{"vv": fake})
+	o.SynthTimeout = 7500 * time.Millisecond
+	if _, err := New(o).Synth(context.Background(), "x", "tapi", "ja"); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(fake + ".env")
+	if !strings.Contains(string(raw), `"`+SynthTimeoutEnv+`":"7500"`) {
+		t.Fatalf("%s", raw)
 	}
 }
 
@@ -732,25 +917,87 @@ func TestSynthCacheKeyCallerTimeout(t *testing.T) {
 	}
 }
 
-// CacheKeyTime: the cache-key's time-out when an external backend may
-// synthesize (configured or fallback), none for the bundled say alone.
-func TestCacheKeyTime(t *testing.T) {
+// SynthTime and SkipFor: the whole of one call, and from when a sentence is
+// too old for the external backend (10.5). No external one: the say's 3
+// seconds, and nothing is skipped.
+func TestSynthTimeAndSkip(t *testing.T) {
 	w := newPathWorld(t)
-	o := w.opts("say", "", nil)
-	o.Timeouts.CacheKey = 700 * time.Millisecond
+	vv := fakeBackend(t, t.TempDir(), "fake-ok")
+	o := w.opts("say", "", map[string]string{"vv": vv, "ww": vv})
+	o.Timeouts = Timeouts{}
+	const s = time.Second
+	// external: 2 × (synth 10 + stop 1) + cache-key 1
 	for _, c := range []struct {
 		backend, fallback string
-		want              time.Duration
+		call, retry       time.Duration
+		skipBelow         time.Duration // 0: never
 	}{
-		{"say", "", 0},
-		{"say", "say", 0},
-		{"vv", "say", 700 * time.Millisecond},
-		{"vv", "", 700 * time.Millisecond},
-		{"say", "vv", 700 * time.Millisecond},
+		{"say", "", 3 * s, 3 * s, 0},
+		{"say", "say", 3 * s, 3 * s, 0},
+		{"vv", "say", 23 * s, 4 * s, 16 * s}, // 1 + 10 + 1 and the say's 4
+		{"vv", "", 23 * s, 4 * s, 0},
+		{"say", "vv", 23 * s, 23 * s, 0},
+		{"vv", "ww", 23 * s, 23 * s, 0},
 	} {
 		o.Backend, o.Fallback = c.backend, c.fallback
-		if got := New(o).CacheKeyTime(); got != c.want {
-			t.Errorf("%s/%s: %s, want %s", c.backend, c.fallback, got, c.want)
+		e := New(o)
+		if call, retry := e.SynthTime(false), e.SynthTime(true); call != c.call || retry != c.retry {
+			t.Errorf("%s/%s: %s %s, want %s %s", c.backend, c.fallback, call, retry, c.call, c.retry)
 		}
+		if err := e.Select(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		for _, left := range []time.Duration{s, 16*s - 1, 16 * s, 30 * s} {
+			if got, want := e.SkipFor(left) != nil, left < c.skipBelow; got != want {
+				t.Errorf("%s/%s with %s left: skipped %v, want %v", c.backend, c.fallback, left, got, want)
+			}
+		}
+		if c.skipBelow > 0 {
+			if !e.Failover() {
+				t.Fatal("did not switch")
+			}
+			if e.SkipFor(s) != nil {
+				t.Error("skipped the fallback for itself")
+			}
+		}
+	}
+	if marked(vv) == "" || strings.Contains(marked(vv), "synth") {
+		t.Errorf("%q", marked(vv))
+	}
+}
+
+// SkipFor's synth says what the external backend made before (with its
+// cache-key as it is now), and runs no synth: a sentence not in the cache is
+// the backend's failure, which the fallback is offered for.
+func TestSkipForLooksInTheCache(t *testing.T) {
+	w := newPathWorld(t)
+	fake := fakeBackend(t, t.TempDir(), "fake-ckey")
+	os.WriteFile(fake+".ckey", []byte("one\n"), 0o600)
+	e := New(w.opts("vv", "say", map[string]string{"vv": fake}))
+	ctx := context.Background()
+	p, err := e.Synth(ctx, "ci、終わったよ", "tapi", "ja")
+	if err != nil {
+		t.Fatal(err)
+	}
+	skip := e.SkipFor(time.Second)
+	if skip == nil {
+		t.Fatal("not skipped")
+	}
+	if got, err := skip(ctx, "ci、終わったよ", "tapi", "ja"); err != nil || got != p {
+		t.Fatalf("%q %v, want the cached %q", got, err, p)
+	}
+	fails := func() {
+		t.Helper()
+		_, err := skip(ctx, "ci、終わったよ", "tapi", "ja")
+		if failed, name, s := e.FallbackFor(err); failed != "vv" || name != "say" || s == nil {
+			t.Fatalf("%v: %q %q", err, failed, name)
+		}
+	}
+	os.WriteFile(fake+".ckey", []byte("two\n"), 0o600) // other settings: not that WAV
+	fails()
+	os.WriteFile(fake+".ckey", []byte("exit1"), 0o600)
+	fails()
+	if n := strings.Count("\n"+marked(fake), "\nsynth "); n != 1 {
+		t.Errorf("%d synths, want the first only", n)
 	}
 }

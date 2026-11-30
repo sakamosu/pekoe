@@ -60,6 +60,20 @@ type Timeouts struct {
 	Version, Check, Voices, Synth, CacheKey, Grace time.Duration
 }
 
+// SynthTimeoutEnv tells synth how many milliseconds it has before pekoe
+// stops it (10.3): an integer of 1000 to 60000. A backend that does not see
+// it has 3 seconds.
+const SynthTimeoutEnv = "PEKOE_VOICE_SYNTH_TIMEOUT_MS"
+
+// MinSynthTime: with less time left than this, synth is not run. A backend
+// takes a smaller SynthTimeoutEnv for none and would give up only after
+// pekoe had stopped it.
+const MinSynthTime = time.Second
+
+// ExternalSynthTimeout is an external backend's synth time unless [voice]
+// synth_timeout says otherwise (the bundled say has DefaultTimeouts.Synth).
+const ExternalSynthTimeout = 10 * time.Second
+
 // DefaultTimeouts are the protocol's.
 var DefaultTimeouts = Timeouts{
 	Version:  2 * time.Second,
@@ -168,13 +182,14 @@ func (b *Backend) Check() error {
 }
 
 // Env is the environment a backend runs with: base (pekoed's) without
-// PATH and PEKOE_VOICE_PROTOCOL, then PEKOE_VOICE_PROTOCOL=1 and a PATH of
+// PATH, PEKOE_VOICE_PROTOCOL and SynthTimeoutEnv (run sets that one, for
+// synth), then PEKOE_VOICE_PROTOCOL=1 and a PATH of
 // the system directories and the backend's own directory only.
 func Env(base []string, exe string) []string {
 	out := make([]string, 0, len(base)+2)
 	for _, kv := range base {
 		k, _, _ := strings.Cut(kv, "=")
-		if k == "PATH" || k == "PEKOE_VOICE_PROTOCOL" {
+		if k == "PATH" || k == "PEKOE_VOICE_PROTOCOL" || k == SynthTimeoutEnv {
 			continue
 		}
 		out = append(out, kv)
@@ -200,6 +215,16 @@ func (b *Backend) run(ctx context.Context, op string, timeout time.Duration, std
 	cmd := exec.Command(b.Path, append(append([]string(nil), b.Prefix...), args...)...)
 	cmd.Dir = b.Dir
 	cmd.Env = Env(os.Environ(), b.Path)
+	if op == "synth" {
+		left := timeout
+		if t, ok := ctx.Deadline(); ok {
+			left = max(0, min(left, time.Until(t)))
+		}
+		if left < MinSynthTime {
+			return nil, &Error{Backend: b.Name, Op: op, Reason: fmt.Sprintf("timed out: less than %s was left for it", MinSynthTime), Timeout: true}
+		}
+		cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%d", SynthTimeoutEnv, left.Milliseconds()))
+	}
 	cmd.Stdin = stdin
 	var stdout limitedBuffer
 	stdout.max = maxStdout

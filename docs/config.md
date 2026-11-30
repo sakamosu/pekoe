@@ -119,6 +119,7 @@ enable = false              # 既定はオフ。オフの間は何も喋らず�
 lang = "auto"               # auto(LC_ALL → LC_MESSAGES → LANG)| ja | en
 backend = "say"             # "say"(同梱。macOS の say)か [voice.backends] の名前。PATH からは探さない
 fallback = "say"            # backend が使えないとき。"" でフォールバックしない
+synth_timeout = "10s"       # 外部の backend が 1 文の合成に使える時間(1s〜20s。say は 3 秒のまま)
 focus_mode = "read"         # TUI で見ているセッション: read | narrate | mute(read は Claude Code の返事も読む)
 background_mode = "narrate" # それ以外: read | narrate | mute
 [voice.read]                # read で読む量(コード・表・URL・パスは飛ばす)
@@ -133,7 +134,7 @@ voicevox = "/opt/homebrew/bin/pekoe-voice-voicevox"
 ja = "Kyoko"
 ```
 
-時間の設定(`[notify]`・`[mascot] sleep_after`・`[pr] poll_every`・`[cleanup] stale_after`・`[gui] session_ttl`)は、Go の duration(`30s`・`2m`・`1h30m`)で書きます。空の値や読めない値は既定値になり、下限より短い値は下限になります。
+時間の設定(`[notify]`・`[mascot] sleep_after`・`[pr] poll_every`・`[cleanup] stale_after`・`[gui] session_ttl`・`[voice] synth_timeout`)は、Go の duration(`30s`・`2m`・`1h30m`)で書きます。空の値や読めない値は既定値になり、下限より短い値は下限になります(`synth_timeout` は範囲の外なら既定値)。
 
 保存した変更は、再起動なしで反映されます。pekoed は変更から 1 秒以内に `config.toml` を読み直し、TUI もそれに続きます。`[voice]` は節ごと読み直し、変わったら鳴っているものを止めて、今の状態から始め直します。例外は `[http] port`・`[web]`・`[sandbox]` で、`pekoe daemon restart` するまでは起動時の値のままです(TUI のメッセージ行と `pekoe daemon status` に、該当する設定の名前が表示されます)。ファイルを読めない場合、設定は前のままになり、TUI が理由を表示します。知らないキーや受け付けない値は、`pekoe config check` で確認できます([コマンド](commands.md))。
 

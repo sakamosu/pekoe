@@ -66,6 +66,7 @@ func Effective(g *Global) *Global {
 	c.Voice.Backend = g.Voice.BackendName()
 	fb := g.Voice.FallbackName()
 	c.Voice.Fallback = &fb
+	c.Voice.SynthTimeout = fmtDur(g.Voice.SynthTime())
 	c.Voice.FocusMode = g.Voice.Focus()
 	c.Voice.BackgroundMode = g.Voice.Background()
 	c.Voice.Read.MaxSentences = g.Voice.MaxSentences()

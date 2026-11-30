@@ -202,6 +202,11 @@ func checkVoice(add func(string, string, ...any), v Voice, maxSet, turnSet bool)
 	oneOf("voice.lang", v.Lang, "auto", "ja", "en")
 	oneOf("voice.focus_mode", v.FocusMode, VoiceModes...)
 	oneOf("voice.background_mode", v.BackgroundMode, VoiceModes...)
+	if s := strings.TrimSpace(v.SynthTimeout); s != "" {
+		if d, err := time.ParseDuration(s); err != nil || d < MinVoiceSynthTimeout || d > MaxVoiceSynthTimeout {
+			add("voice.synth_timeout", "%q is not a Go duration between %s and %s (%s is used)", v.SynthTimeout, fmtDur(MinVoiceSynthTimeout), fmtDur(MaxVoiceSynthTimeout), fmtDur(DefaultVoiceSynthTimeout))
+		}
+	}
 	if n := v.Read.MaxSentences; maxSet && (n < 1 || n > MaxVoiceSentences) {
 		add("voice.read.max_sentences", "%d is not between 1 and %d (%d is used)", n, MaxVoiceSentences, DefaultVoiceMaxSentences)
 	}

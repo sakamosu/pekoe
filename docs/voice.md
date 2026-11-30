@@ -329,8 +329,8 @@ voice: read of feat-a: not read in turn 9a8b7c6d message 0c1d2e3f: missing batch
   - フォーカスの移動 → read が鳴っていれば止め、read をキューから全部消す
   - `pekoe voice` の「今の発話を止める」(`voice.stop`)→ 鳴っているものを止める。キューは残す
 - **Q9 read の積み残し**: 新しいターンが始まったら前のターンの read を捨てる。1 メッセージで積むのは `max_sentences` 文まで
-- **Q10 先読み**: 鳴っている間に、次に鳴らす予定の 1 つを合成しておく(`synth` の同時実行は 2 まで)。先読みしたものも鳴らす直前に Q5 を確かめる
-- **Q11 失敗**: `synth` が失敗・時間切れ(3 秒。外部の backend は合成の前に `cache-key` を呼ぶ(9)ので、設定の backend か fallback が外部なら、その時間切れの 1 秒を足して 4 秒)になったら、使っている backend が fallback でなければ、その発話を fallback でもう一度合成して鳴らす(10.5)。fallback も失敗した・fallback が無い・失敗したのが fallback 自身なら、その発話は捨て、ログに理由(backend の標準エラーの 1 行)を残す。backend が 3 回続けて失敗したら fallback に切り替え(10.5)、fallback も失敗したら 60 秒は合成を試さない(`voice.updated` の `error` に出す)
+- **Q10 先読み**: 鳴っている間に、次に鳴らす予定の 1 つを合成しておく(`synth` の同時実行は、同梱の say は 2 まで、外部の backend は合わせて 1 つ。10.3)。先読みしたものも鳴らす直前に Q5 を確かめる
+- **Q11 失敗**: `synth` が失敗・時間切れ(同梱の say は 3 秒、外部の backend は `[voice] synth_timeout`(既定 10 秒。11))になったら、使っている backend が fallback でなければ、その発話を fallback でもう一度合成して鳴らす(10.5)。fallback も失敗した・fallback が無い・失敗したのが fallback 自身なら、その発話は捨て、ログに理由(backend の標準エラーの 1 行)を残す。backend が 3 回続けて失敗したら fallback に切り替え(10.5)、fallback も失敗したら 60 秒は合成を試さない(`voice.updated` の `error` に出す)
 
 実装(P1-1)で決めた細部:
 
@@ -339,12 +339,15 @@ voice: read of feat-a: not read in turn 9a8b7c6d message 0c1d2e3f: missing batch
 - Q7: 積まなかったものはログに残さない(積んだものだけを残す)
 - モード(7): 積むときに mute なら、narrate はログに `muted` と残して積まない。read はモードが `read` でなければ黙って捨てる(6.1)
 - Q8: 止めた発話は、プロセスが本当に終わってから次を鳴らす(Q1 を崩さない)。Q9 で捨てた read は `interrupted`
-- Q10: 取り消した合成も、戻ってくるまでは同時実行の 2 に数える
-- Q11 の合成し直し: キューは失敗のたびに `Fallback(err)`(daemon が `Engine.FallbackFor` につなぐ)に聞く。失敗したのが設定の backend で、fallback が設定にあれば、失敗した backend の名前・fallback の名前・fallback で合成する `Synth` が返り、同じ文・声・言語で 1 回だけ合成し直す(時間切れも 3 秒(上の 4 秒)をもう一度数える)。`cache-key` の段で時間が尽きたときも、その backend の時間切れ(`*backend.Error` の `Timeout`)として返すので、合成し直しに進む。`Fallback` は何も動かさない(fallback の `version` と `check` は、最初に合成し直すときに 1 度だけ呼び、使えている間は覚えておく)。合成し直した分は fallback の合成の時間だけ遅れる(`say` で 0.5〜1 秒ほど。初回は `check` の分も)
+- Q10: 取り消した合成も、戻ってくるまでは同時実行の 2 に数える(キューの側)。外部の backend を 1 つにするのは backend 側(`Engine` の枠)で、枠は止めたプロセスが本当に終わるまで空かない。キューが合成するのは次に鳴らす 1 つだけなので、枠を待つのは、取り消した合成が止まるまで(長くて 1 秒)か、先の合成(9)が終わるまで(1 文分)だけ。待つ間は `synth` の時間に数えない。待っている合成を取り消せば、動かさずにすぐ戻る。キャッシュにある文は枠を待たない。先の合成の途中で発話が来ても止めない(エンジンは止めた合成も最後まで計算するものが多く、止めても早くならず、作りかけが無駄になるため)
+- Q6・Q11 と遅い backend: narrate は 30 秒で捨てる(Q6)ので、10 秒待ってから fallback に回す発話が続くと、後ろの narrate が古くなって落ちる。そこで narrate の合成を始めるときに `Skip(残り時間)`(daemon が `Engine.SkipFor` につなぐ)に聞き、残りが「`cache-key` 1 秒 + `synth_timeout` + 止める 1 秒 + say の合成し直し 4 秒」(既定で 16 秒)より短ければ、設定の backend では合成せず、そのキャッシュ(`cache-key` を呼んで見る)にあればそれを、無ければ say で合成して鳴らす。既定では積んでから 14 秒を過ぎた、キャッシュに無い narrate が say になる。`synth_timeout` を伸ばすとその分早く(20 秒なら積んで 4 秒から)say になる(say で鳴らしたときのログの理由は `voicevox skipped: too little time left for it`。失敗には数えない)。fallback が say でないとき(無い・外部)は飛ばさない: 飛ばしても間に合うと言えないので、今までどおり 30 秒で `old` になる。飛ばす分があるので、遅い backend でも、短い時間に続けて来た 3 種類の narrate は全部鳴る(`TestRuleQ6SlowBackend`)。残る落ち方は、長い read の文が鳴り終わるのを待つ間・`synth_timeout` を 10 秒より長くしたうえで先の合成とぶつかったときなど、待ちそのものが 30 秒に届く場合
+- read に古さの制限は無い(Q6 は narrate だけ)ので、10 秒の待ちで read がキューから落ちることはない。遅い分だけ文と文の間があき、読み終わる前に次のターンが始まる・入力する・フォーカスを移すと、残りが Q8・Q9 で `interrupted` になる(say に落ちて速く読み終えていたときより増えうる。声を保つほうを取る)
+- Q11 の合成し直し: キューは失敗のたびに `Fallback(err)`(daemon が `Engine.FallbackFor` につなぐ)に聞く。失敗したのが設定の backend で、fallback が設定にあれば、失敗した backend の名前・fallback の名前・fallback で合成する `Synth` が返り、同じ文・声・言語で 1 回だけ合成し直す(時間切れも、fallback の時間をもう一度数える)。`cache-key` の段で時間が尽きたときも、その backend の時間切れ(`*backend.Error` の `Timeout`)として返すので、合成し直しに進む。`Fallback` は何も動かさない(fallback の `version` と `check` は、最初に合成し直すときに 1 度だけ呼び、使えている間は覚えておく)。合成し直した分は fallback の合成の時間だけ遅れる(`say` で 0.5〜1 秒ほど。初回は `check` の分も)
   - 数え方は変えない: 合成し直しても、設定の backend の失敗は 1 回と数える(fallback の成功では数え直さない。数え直すのは設定の backend が成功したとき)。fallback の失敗は数えない。3 回目は先に `Failover` を呼び、切り替えたらその発話も fallback で合成し直す。切り替えられなければ(60 秒止める)合成し直さない
-  - 切り替えた後は合成が fallback で動くので、設定の backend は 5 分後の確かめ直しまで呼ばない。そのとき失敗するのは fallback 自身なので、合成し直さない
-  - 先読み(Q10)の発話も同じように合成し直す(合成し直しは失敗した 1 本の代わりに動くので、同時実行の 2 は増えない)。先の合成(9)は今までどおり失敗を数えず、合成し直さない
+  - 切り替えた後は合成が fallback で動くので、設定の backend は確かめ直し(10.5。45 秒後)まで呼ばない。そのとき失敗するのは fallback 自身なので、合成し直さない
+  - 先読み(Q10)の発話も同じように合成し直す(合成し直しは失敗した 1 本の代わりに動くので、同時実行は増えない)。先の合成(9)は今までどおり失敗を数えず、合成し直さない
   - 3 回に達する前でも、失敗したら `voice.updated` の `error` に直近の失敗(`synth failed (1 in a row): voicevox failed: …`)を出す。設定の backend が成功するか、fallback に切り替えたら消す
+- Q11 の時間: 1 回の合成の時間切れは backend 側が数える(`cache-key` は 1 秒、`synth` は枠を取って起動してから 3 秒か `synth_timeout`)。キューは backend 側に聞いた最大の時間(`SynthTime`。外部が絡むなら 枠を待つ時間(`synth_timeout` + 1 秒)+ `cache-key` + `synth_timeout` + 止める 1 秒 = 既定で 23 秒。say だけなら 3 秒。say での合成し直しは 4 秒)で念のため取り消す
 - Q11: 続けての失敗は `FailLimit`(3)回ごとに数え直す。3 回目で `Failover`(daemon が backend の切り替えにつなぐ)を呼び、切り替えられなければ 60 秒止める。`Failover` は fallback の `check` を待つので数秒かかりうる: キューのロックの外で呼び、その間は新しい合成を始めない(`Push` や `Status` は止まらない)。止めている間に鳴らす番が来た発話は、待たせずに `failed`(理由 `synth paused after repeated failures`)で捨てる。取り消した合成の失敗は数えない
 - ログの `spoken` は鳴らし始めたときに書く(待ち時間はそこまで)
 - wav の後始末: キューは使い終えた wav(鳴らし終えた・合成した後に捨てた)を `Release` で知らせる(reader の声の一時ファイルを backend が消すため)
@@ -399,14 +402,14 @@ voicevox = "/opt/homebrew/bin/pekoe-voice-voicevox"
 
 ### 10.3 呼び方
 
-pekoe は backend を、10.2 で決めたパスで、シェルを通さずに起動する(引数は argv で渡す)。作業ディレクトリは pekoe のデータディレクトリ。環境は pekoed のものに `PEKOE_VOICE_PROTOCOL=1` を足し、`PATH` を `/usr/bin:/bin:/usr/sbin:/sbin` と backend の実行ファイルのあるディレクトリだけにしたもの(backend がさらに動かすコマンドを、エージェントが書ける `PATH` のディレクトリから拾わないように)。ほかのコマンド(インタプリタを含む)が要る backend は、絶対パスで呼ぶこと(スクリプトなら `#!/usr/bin/env python3` ではなく `#!/opt/homebrew/bin/python3` のように)。
+pekoe は backend を、10.2 で決めたパスで、シェルを通さずに起動する(引数は argv で渡す)。作業ディレクトリは pekoe のデータディレクトリ。環境は pekoed のものに `PEKOE_VOICE_PROTOCOL=1`(`synth` には `PEKOE_VOICE_SYNTH_TIMEOUT_MS` も。下)を足し、`PATH` を `/usr/bin:/bin:/usr/sbin:/sbin` と backend の実行ファイルのあるディレクトリだけにしたもの(backend がさらに動かすコマンドを、エージェントが書ける `PATH` のディレクトリから拾わないように)。ほかのコマンド(インタプリタを含む)が要る backend は、絶対パスで呼ぶこと(スクリプトなら `#!/usr/bin/env python3` ではなく `#!/opt/homebrew/bin/python3` のように)。
 
 | コマンド | 入力 | 出力 | 時間切れ |
 | --- | --- | --- | --- |
 | `version` | なし | 対応する約束事のバージョンを標準出力に 1 行(`1`) | 2 秒 |
 | `check` | なし | 使えれば exit 0、使えなければ 0 以外。理由を標準エラーに 1 行 | 5 秒 |
 | `voices` | なし | 使える声の一覧を JSON で標準出力に(下) | 5 秒 |
-| `synth --voice <名前> --lang <ja\|en> --out <パス>` | 文字(標準入力、UTF-8、改行なしの 1 文、2000 バイトまで) | WAV を `--out` に書き、exit 0 | 3 秒 |
+| `synth --voice <名前> --lang <ja\|en> --out <パス>` | 文字(標準入力、UTF-8、改行なしの 1 文、2000 バイトまで) | WAV を `--out` に書き、exit 0 | 外部の backend は `[voice] synth_timeout`(既定 10 秒、1〜20 秒。11)。同梱の say は 3 秒 |
 | `cache-key`(任意) | なし | 合成される音を変える設定の指紋を標準出力に 1 行(下) | 1 秒 |
 
 - pekoe は使う前に `version` を呼び、出力(前後の空白を除く)が `1` でなければその backend を使わない。知らないサブコマンドには 0 以外で終わること(将来のバージョンの確かめに使う)
@@ -416,7 +419,8 @@ pekoe は backend を、10.2 で決めたパスで、シェルを通さずに起
 - 出力は WAV(RIFF)、リニア PCM 16 ビット、モノラルかステレオ、標本化周波数は自由(`afplay` が鳴らせるもの)。pekoe は exit 0 でも、ファイルが無い・空・先頭が `RIFF` でないものは失敗とみなす
 - 失敗したら 0 以外で終わり、理由を標準エラーに 1 行で書く。pekoe はそれをログに残す。標準エラーは 1KB までしか読まない
 - 時間切れになったら pekoe はプロセスグループごと止め(SIGTERM、1 秒後に SIGKILL)、その発話を捨てる
-- pekoe は `synth` を同時に 2 つまで呼ぶ(先読み)。並行して呼ばれても壊れないこと
+- `synth` の環境変数 `PEKOE_VOICE_SYNTH_TIMEOUT_MS`: pekoe がその `synth` を止めるまでのミリ秒(整数、1000〜60000)。起動した時点の残り時間で、止める時間と食い違わない。backend はこれより少し早く自分で諦めて、理由を標準エラーに書いて終わること(止められると理由が残らない)。無ければ(前の pekoe)3 秒とみなす。1000〜60000 の整数でない値も、無いものとして扱ってよい。pekoe は 1000 未満を渡さない: 残りが 1 秒を切っていたら `synth` を動かさず、時間切れとして扱う。約束事 v1 のまま足したもので、読まない backend もそのまま動く(自分の短い制限で諦めるだけ)。`synth` のほかには付かない
+- pekoe は外部の backend の `synth` を同時に 1 つだけ呼ぶ(エンジンは 1 本ずつ処理するものが多く、2 本目は待つだけで時間切れになるため。同梱の say は 2 つまで)。ただし設定を変えた直後など重なることはありうるので、並行して呼ばれても壊れないこと
 - `cache-key` は任意のコマンド(約束事 v1 のまま足したもの。`version` の出力は `1` のまま)。pekoe のキャッシュ(9)のキーに足す。出力は標準出力に 1 行、印字できる ASCII(0x20〜0x7e)で 256 バイトまで(末尾の改行 1 つは除く)、exit 0。中身は、文・声の論理名・言語のほかに、合成される音を変えるものすべて(使うエンジン・声の割り当て・合成の値・辞書など)の指紋(ハッシュでよい)。同じ出力なら同じ文・声・言語で同じ音になることを backend が保証する。設定は呼ばれるたびに読み直すこと(pekoe は合成のたびに呼ぶ)
   - 対応しない backend は、知らないサブコマンドとして **exit 2** で終わること。pekoe は指紋を空として扱い、今までと同じキーでキャッシュを使う
   - 失敗は exit 1 で、理由を標準エラーに 1 行。exit 2 以外の 0 以外・時間切れ・決まりに合わない出力(空・複数行・印字できない文字・256 バイト超え)のとき、pekoe はその文をキャッシュを使わずに合成し、キャッシュにも入れない。exit 2 を返さない古い backend は、キャッシュが効かなくなる(鳴りはする)
@@ -447,8 +451,8 @@ pekoe は backend を、10.2 で決めたパスで、シェルを通さずに起
 
 - pekoed は voice を有効にしたとき・設定が変わったとき・`pekoe voice backends` のときに、`backend` のパスを確かめて(10.2)`version` と `check` を呼ぶ。パスが使えない・失敗したら `fallback` を同じように確かめて使う。`fallback` も同梱の say か `[voice.backends]` の名前で、`PATH` からは探さない
 - 使っている backend が `synth` に失敗したら、その発話は fallback で合成し直して鳴らす(1 回目の失敗から。切り替えるまでの発話を落とさないため。細部は 8 の Q11)。使っているのが fallback のとき・fallback が無いときは合成し直さない
-- 使っている backend が `synth` に 3 回続けて失敗したら fallback に切り替え、5 分後に元の backend の `version` と `check` をもう一度呼ぶ。通れば元に戻す。失敗を数えるのは発話キュー(8 の Q11)で、3 回目にキューが backend 側の `Failover()` を呼ぶ(切り替えたら true。fallback に居る・fallback が無い・使えないなら false で、キューが 60 秒合成を止める)。5 分後の確かめ直しは backend 側が次の合成のときに始める。確かめ直しは発話の合成(3 秒)とは切り離して裏で回し、`version` と `check` の時間(合わせて 7 秒)を持つ。始めた発話は待たずに fallback で合成し、通れば次の発話から元の backend に戻す。確かめ直しは同時に 1 つだけ
-- どれも使えない(Select で両方とも失敗した)まま合成が来たら、合成の中で選び直す。これも発話の 3 秒とは切り離して回し(同時に 1 つだけ)、発話の時間が先に尽きたらその発話は落とすが、選び直した結果は次の発話に使う
+- 使っている backend が `synth` に 3 回続けて失敗したら fallback に切り替え、45 秒後に元の backend の `version` と `check` をもう一度呼ぶ。通れば元に戻す。通らなければ(エンジンにつながらないなど)次は 5 分後。voice を有効にしたときなどの `version` / `check` が通らずに fallback を使っているときも 5 分後。切り替えた理由が遅さだったか(時間切れ)では分けない: 自分の時間切れで諦めた backend は理由を書いて exit 1 で終わり、ほかの失敗と見分けられないため。代わりに `check` が通るかで分ける(遅いだけ・一時の失敗なら通る、つながらないなら通らない)。遅いままなら、45 秒ごとに長くて 3 発話が `synth_timeout` まで待ってから say で鳴る。失敗を数えるのは発話キュー(8 の Q11)で、3 回目にキューが backend 側の `Failover()` を呼ぶ(切り替えたら true。fallback に居る・fallback が無い・使えないなら false で、キューが 60 秒合成を止める)。確かめ直しは backend 側が次の合成のときに始める。確かめ直しは発話の合成とは切り離して裏で回し、`version` と `check` の時間(合わせて 7 秒)を持つ。始めた発話は待たずに fallback で合成し、通れば次の発話から元の backend に戻す。確かめ直しは同時に 1 つだけ
+- どれも使えない(Select で両方とも失敗した)まま合成が来たら、合成の中で選び直す。これも発話の合成とは切り離して回し(同時に 1 つだけ)、発話が待つのは 4 秒まで(外部が絡まなければ 3 秒)。先に尽きたらその発話は落とすが、選び直した結果は次の発話に使う
 - どちらも使えなければ何も鳴らさず、`pekoe voice` と `voice.updated` の `error` に理由を出す
 
 ### 10.6 同梱の backend: say
@@ -482,6 +486,7 @@ enable = false             # 既定は無効。無効の間は何も鳴らさず
 lang = "auto"              # auto | ja | en。auto は LC_ALL → LC_MESSAGES → LANG
 backend = "say"            # "say"(同梱)か [voice.backends] の名前。PATH からは探さない(10.2)
 fallback = "say"           # backend が使えないとき。同じく "say" か [voice.backends] の名前。"" でフォールバックしない
+synth_timeout = "10s"      # 外部の backend が 1 文の合成に使える時間(1s〜20s)。同梱の say は 3 秒のまま
 focus_mode = "read"        # フォーカス中のセッション: read | narrate | mute
 background_mode = "narrate" # それ以外: read | narrate | mute
 
@@ -505,6 +510,7 @@ skip = ["code", "table", "url", "path"]
 - すぐ効く: すべて。`enable` を `true` にすると backend を確かめて基準の状態を取り(喋らない)、`false` にすると鳴っているものを止めてキューを空にする
 - read 用の hook(3.1)は、エージェントを次に起動するときから入る・外れる
 - 値が違うとき(`lang = "fr"` など)は既定に戻し、`pekoe config check` が警告する(既存の節と同じ)
+- `synth_timeout` は Go の duration。範囲の外・読めない値は既定の 10 秒を使い、`pekoe config check` が警告する。伸ばすと 1 文を長く待つかわりに、キューで待った narrate が say に回るのが早まる(8 の「Q6・Q11 と遅い backend」)。上限が 20 秒なのは、時間切れの後に say で合成し直しても Q6 の 30 秒に収まるように。下限が 1 秒なのは、backend に渡せる下限(10.3)に合わせて
 - `[voice.backends]` の確かめ(`pekoe config check`): 名前が英小文字・数字・`-` でない、`say` を書いた、パスが絶対パスでも `~/` でもない、ファイルが無い・実行できない、`backend` / `fallback` の名前が `say` でも `[voice.backends]` にも無い、はどれも警告。パスがホームの下なら注意(10.2)。`check` はパスの確かめだけで、backend を動かさない
 
 ## 12. CLI

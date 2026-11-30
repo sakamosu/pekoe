@@ -64,9 +64,13 @@ type voiceEngine interface {
 	// FallbackFor offers the fallback for one more try of a failed synth
 	// (backend.Engine.FallbackFor); synth nil is nothing to try.
 	FallbackFor(err error) (failed, name string, synth func(ctx context.Context, text, voice, lang string) (string, error))
-	// CacheKeyTime is added to a synth's time: an external backend runs
-	// cache-key first within it (backend.Engine.CacheKeyTime).
-	CacheKeyTime() time.Duration
+	// SynthTime is how long one Synth (or the fallback's) may take at most
+	// (backend.Engine.SynthTime).
+	SynthTime(fallback bool) time.Duration
+	// SkipFor is a synth that only looks in the cache, for a sentence with
+	// too little time left for the backend in use (backend.Engine.SkipFor);
+	// nil is go ahead.
+	SkipFor(left time.Duration) func(ctx context.Context, text, voice, lang string) (string, error)
 	Release(path string)
 	Status() backend.Status
 	List(ctx context.Context, pathEnv string) ([]backend.Info, []backend.Candidate)
@@ -263,9 +267,10 @@ func (h *voiceHub) start(v config.Voice, key string) {
 	phrases := voice.NewPhrases(lang, v.Phrases)
 	eng := h.newEngine(backend.Options{
 		Backend: v.BackendName(), Fallback: v.FallbackName(), Backends: v.Backends,
-		Dir:     paths.DataDir(),
-		Variant: "ja=" + v.Say.JA + "\x00en=" + v.Say.EN,
-		Logf:    func(f string, a ...any) { log.Printf(f, a...) },
+		Dir:          paths.DataDir(),
+		Variant:      "ja=" + v.Say.JA + "\x00en=" + v.Say.EN,
+		SynthTimeout: v.SynthTime(),
+		Logf:         func(f string, a ...any) { log.Printf(f, a...) },
 	})
 	h.polMu.Lock()
 	h.focusMode, h.bgMode = voice.Mode(v.Focus()), voice.Mode(v.Background())
@@ -285,7 +290,13 @@ func (h *voiceHub) start(v config.Voice, key string) {
 			}
 			return failed, name, voice.SynthFunc(f)
 		},
-		SynthExtra:   eng.CacheKeyTime,
+		SynthTime: eng.SynthTime,
+		Skip: func(left time.Duration) voice.Synth {
+			if f := eng.SkipFor(left); f != nil {
+				return voice.SynthFunc(f)
+			}
+			return nil
+		},
 		Logf:         log.Printf,
 		Release:      eng.Release,
 		Backend:      func() string { return eng.Status().Using },
@@ -961,7 +972,7 @@ func (h *voiceHub) warmLoop(stop <-chan struct{}, eng voiceEngine) {
 		h.mu.Lock()
 		lang := h.phrases.Lang()
 		h.mu.Unlock()
-		ctx, cancel := context.WithTimeout(context.Background(), voice.SynthTimeout+eng.CacheKeyTime())
+		ctx, cancel := context.WithTimeout(context.Background(), eng.SynthTime(false))
 		go func() {
 			select {
 			case <-stop:

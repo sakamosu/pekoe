@@ -24,6 +24,10 @@ type fakeVoiceEngine struct {
 	syn *voicetest.Synth
 	// fb, when set, is the fallback FallbackFor offers ("vv" failed, "say")
 	fb *voicetest.Synth
+	// slow, when set, is SynthTime; a sentence with less than skipLeft is
+	// given skipSyn (SkipFor)
+	slow, skipLeft time.Duration
+	skipSyn        *voicetest.Synth
 
 	mu         sync.Mutex
 	opts       backend.Options
@@ -57,7 +61,19 @@ func (f *fakeVoiceEngine) Failover() bool {
 	return f.failoverOK
 }
 
-func (f *fakeVoiceEngine) CacheKeyTime() time.Duration { return 0 }
+func (f *fakeVoiceEngine) SynthTime(bool) time.Duration {
+	if f.slow > 0 {
+		return f.slow
+	}
+	return voice.SynthTimeout
+}
+
+func (f *fakeVoiceEngine) SkipFor(left time.Duration) func(context.Context, string, string, string) (string, error) {
+	if f.skipSyn == nil || left >= f.skipLeft {
+		return nil
+	}
+	return f.skipSyn.Synth
+}
 
 func (f *fakeVoiceEngine) FallbackFor(error) (string, string, func(context.Context, string, string, string) (string, error)) {
 	if f.fb == nil {
@@ -120,6 +136,9 @@ type voiceWorld struct {
 	eng     *fakeVoiceEngine
 	engines int              // engines made
 	fb      *voicetest.Synth // the fallback the engines offer (nil: none)
+	// the engines' (fakeVoiceEngine)
+	slow, skipLeft time.Duration
+	skipSyn        *voicetest.Synth
 }
 
 func newVoiceWorld(t *testing.T) *voiceWorld {
@@ -131,7 +150,7 @@ func newVoiceWorld(t *testing.T) *voiceWorld {
 	h.getenv = func(string) string { return "" }
 	h.newEngine = func(o backend.Options) voiceEngine {
 		w.engines++
-		w.eng = &fakeVoiceEngine{syn: w.syn, fb: w.fb, opts: o}
+		w.eng = &fakeVoiceEngine{syn: w.syn, fb: w.fb, opts: o, slow: w.slow, skipLeft: w.skipLeft, skipSyn: w.skipSyn}
 		return w.eng
 	}
 	t.Cleanup(h.close)
@@ -696,14 +715,49 @@ func TestVoiceMethodsNeedToken(t *testing.T) {
 // asks it while on.
 func TestVoiceEngineOptions(t *testing.T) {
 	w := newVoiceWorld(t)
-	w.config("[voice]\nenable = true\nbackend = \"vv\"\nfallback = \"\"\n[voice.backends]\nvv = \"/opt/vv\"\n[voice.say]\nja = \"Otoya\"\n")
+	w.config("[voice]\nenable = true\nbackend = \"vv\"\nfallback = \"\"\nsynth_timeout = \"12s\"\n[voice.backends]\nvv = \"/opt/vv\"\n[voice.say]\nja = \"Otoya\"\n")
 	o := w.eng.opts
-	if o.Backend != "vv" || o.Fallback != "" || o.Backends["vv"] != "/opt/vv" || o.Dir != paths.DataDir() || !strings.Contains(o.Variant, "Otoya") {
+	if o.Backend != "vv" || o.Fallback != "" || o.Backends["vv"] != "/opt/vv" || o.Dir != paths.DataDir() || !strings.Contains(o.Variant, "Otoya") || o.SynthTimeout != 12*time.Second {
 		t.Fatalf("options %+v", o)
 	}
 	bs := call[VoiceBackends](t, w.d, "voice.backends", nil)
 	if _, _, _, listed, _ := w.eng.count(); listed != 1 || len(bs.Backends) != 1 || bs.Note != "" {
 		t.Fatalf("voice.backends: %+v", bs)
+	}
+	// a changed synth_timeout is taken up without a restart
+	w.config("[voice]\nenable = true\nbackend = \"vv\"\nfallback = \"\"\nsynth_timeout = \"5s\"\n[voice.backends]\nvv = \"/opt/vv\"\n")
+	if w.engines != 2 || w.eng.opts.SynthTimeout != 5*time.Second {
+		t.Fatalf("%d engines, %s", w.engines, w.eng.opts.SynthTimeout)
+	}
+}
+
+// The engine's SynthTime and SkipFor reach the queue: a synth past the say's
+// 3 seconds is not cancelled, and a narrate too old for the backend goes to
+// the skip's synth, then to the fallback.
+func TestVoiceSlowBackendWired(t *testing.T) {
+	w := newVoiceWorld(t)
+	w.slow, w.skipLeft = 11*time.Second, 25*time.Second
+	w.skipSyn, w.fb = voicetest.NewSynth(), voicetest.NewSynth()
+	w.add("feat-a", state.Running)
+	w.add("fix-b", state.Running)
+	w.config(voiceOn)
+	w.set("feat-a", state.Waiting)
+	w.advance(voice.GatherDelay)
+	c := w.syn.Next(t)
+	w.set("fix-b", state.Done)
+	w.advance(10 * time.Second)
+	if c.Cancelled() {
+		t.Fatal("cancelled within the engine's SynthTime")
+	}
+	c.OK("/cache/a.wav")
+	p := w.pl.Next(t)
+	s := w.skipSyn.Next(t) // b has 20 seconds left
+	s.Fail(errors.New("not in the cache"))
+	w.fb.Next(t).OK("/cache/b.wav")
+	p.Finish()
+	w.pl.Next(t).Finish()
+	if n := w.syn.Pending(); n != 0 {
+		t.Errorf("%d calls of the slow backend", n)
 	}
 }
 

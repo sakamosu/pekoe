@@ -29,19 +29,34 @@ type Options struct {
 	// key, so a changed voice is not served from the cache.
 	Variant string
 
-	Timeouts Timeouts
-	Now      func() time.Time
+	// Timeouts.Synth is the bundled say's; an external backend's synth has
+	// SynthTimeout (0 is ExternalSynthTimeout).
+	Timeouts     Timeouts
+	SynthTimeout time.Duration
+
+	Now func() time.Time
 	// Logf writes one line to pekoed.log (nil: nowhere).
 	Logf func(format string, args ...any)
 }
 
-// RecheckAfter is how long the engine stays on the fallback before it asks
-// the configured backend again (docs/voice.md 10.5).
-const RecheckAfter = 5 * time.Minute
+// How long the engine stays on the fallback before it asks the configured
+// backend again (docs/voice.md 10.5).
+const (
+	// RecheckAfter: it could not be used (path, version or check failed).
+	RecheckAfter = 5 * time.Minute
+	// RecheckSoon: its synth kept failing. It may only have been slow for a
+	// while; pekoe cannot tell (a backend that gives up in time exits 1 like
+	// any failure), so its check decides: when that fails, RecheckAfter.
+	RecheckSoon = 45 * time.Second
+)
 
-// MaxSynth is how many synth calls run at once (the one playing next is
-// synthesized while one plays).
-const MaxSynth = 2
+// How many synth calls run at once (docs/voice.md 8 Q10): the bundled say,
+// and all external backends together (an engine behind one works on one
+// sentence at a time, so a second call only eats its own time waiting).
+const (
+	MaxSynth         = 2
+	MaxExternalSynth = 1
+)
 
 // ReaderVoice is the logical voice of read: its sentences are an agent's
 // words and are never kept in the cache (docs/voice.md 15「残すもの」).
@@ -63,13 +78,14 @@ type Status struct {
 type Engine struct {
 	o     Options
 	cache *Cache
-	sem   chan struct{}
+	sem   chan struct{} // the bundled say's slots
+	ext   chan struct{} // the external backends' slot
 
 	mu         sync.Mutex
 	using      *Backend
 	usingVer   string // what its version printed: part of the cache key
 	onFallback bool
-	switchedAt time.Time
+	recheckAt  time.Time // on the fallback: ask the configured one again
 	errText    string
 	// the fallback checked for retries (FallbackFor) while the configured
 	// backend is in use; nil until needed, and after it failed
@@ -98,7 +114,11 @@ func New(o Options) *Engine {
 		o.Self = SelfExecutable()
 	}
 	o.Timeouts = o.Timeouts.orDefault()
-	return &Engine{o: o, cache: &Cache{Dir: filepath.Join(o.Dir, "voice", "cache")}, sem: make(chan struct{}, MaxSynth)}
+	if o.SynthTimeout <= 0 {
+		o.SynthTimeout = ExternalSynthTimeout
+	}
+	return &Engine{o: o, cache: &Cache{Dir: filepath.Join(o.Dir, "voice", "cache")},
+		sem: make(chan struct{}, MaxSynth), ext: make(chan struct{}, MaxExternalSynth)}
 }
 
 // SelfExecutable is pekoe's own executable with its symbolic links
@@ -152,6 +172,11 @@ func Resolve(name string, o Options) (*Backend, error) {
 	}
 	b.Dir = o.Dir
 	b.Timeouts = o.Timeouts
+	if name != Builtin {
+		if b.Timeouts.Synth = o.SynthTimeout; b.Timeouts.Synth <= 0 {
+			b.Timeouts.Synth = ExternalSynthTimeout
+		}
+	}
 	if err := b.Check(); err != nil {
 		return nil, err
 	}
@@ -200,7 +225,7 @@ func (e *Engine) Select(ctx context.Context) error {
 	}
 	e.o.Logf("voice: using the fallback %s", e.o.Fallback)
 	e.mu.Lock()
-	e.using, e.usingVer, e.onFallback, e.switchedAt, e.errText = fb, fv, true, e.o.Now(), reason
+	e.using, e.usingVer, e.onFallback, e.recheckAt, e.errText = fb, fv, true, e.o.Now().Add(RecheckAfter), reason
 	e.mu.Unlock()
 	return nil
 }
@@ -231,24 +256,24 @@ func (e *Engine) Failover() bool {
 	}
 	e.o.Logf("voice: %s kept failing; using the fallback %s", e.o.Backend, e.o.Fallback)
 	e.mu.Lock()
-	e.using, e.usingVer, e.onFallback, e.switchedAt = fb, fv, true, e.o.Now()
+	e.using, e.usingVer, e.onFallback, e.recheckAt = fb, fv, true, e.o.Now().Add(RecheckSoon)
 	e.errText = e.o.Backend + " kept failing"
 	e.mu.Unlock()
 	return true
 }
 
-// recheck: on the fallback for RecheckAfter, ask the configured backend
-// again and go back to it when it passes. It does not wait: the check runs
+// recheck: on the fallback and recheckAt has come, ask the configured
+// backend again and go back to it when it passes. It does not wait: the check runs
 // on its own with its own time (Version+Check), not in the sentence's
 // synth, whose few seconds it would use up (and then fail, and the
 // sentence with it). The sentence that started it is synthesized with the
 // fallback; the next ones with the configured backend once it passed.
 func (e *Engine) recheck() {
 	e.mu.Lock()
-	due := e.onFallback && !e.rechecking && !e.o.Now().Before(e.switchedAt.Add(RecheckAfter))
+	due := e.onFallback && !e.rechecking && !e.o.Now().Before(e.recheckAt)
 	if due {
 		e.rechecking = true
-		e.switchedAt = e.o.Now() // the next try is RecheckAfter from now
+		e.recheckAt = e.o.Now().Add(RecheckAfter) // should this one fail
 	}
 	e.mu.Unlock()
 	if !due {
@@ -347,7 +372,16 @@ func (e *Engine) Synth(ctx context.Context, text, voice, lang string) (string, e
 	b, ver, reason := e.using, e.usingVer, e.errText
 	e.mu.Unlock()
 	if b == nil {
-		if err := e.selectForSynth(ctx); err != nil {
+		// wait for it no longer than a short synth: the sentence's whole
+		// time (SynthTime) has room for a slow engine's synth, and what
+		// comes after this sentence must not wait that long for a check
+		sctx, cancel := context.WithTimeout(ctx, e.o.Timeouts.Synth+e.cacheKeyTime())
+		err := e.selectForSynth(sctx)
+		cancel()
+		if errors.Is(err, context.DeadlineExceeded) {
+			return "", fmt.Errorf("the voice backends are still being checked: %w", err)
+		}
+		if err != nil {
 			return "", err
 		}
 		e.mu.Lock()
@@ -360,10 +394,11 @@ func (e *Engine) Synth(ctx context.Context, text, voice, lang string) (string, e
 	return e.synthWith(ctx, b, ver, text, voice, lang)
 }
 
-// synthWith synthesizes text (already cleaned) with b, whose version
-// printed ver, through the cache.
-func (e *Engine) synthWith(ctx context.Context, b *Backend, ver, text, voice, lang string) (string, error) {
-	keep := voice != ReaderVoice
+// lookup asks the cache for text (already cleaned) as b, whose version
+// printed ver, says it: the key, whether the sentence may be kept under it,
+// and the WAV ("" when it is not there).
+func (e *Engine) lookup(ctx context.Context, b *Backend, ver, text, voice, lang string) (key string, keep bool, wav string, err error) {
+	keep = voice != ReaderVoice
 	if b.Name == Builtin && e.o.Variant != "" {
 		ver += "\x00" + e.o.Variant
 	}
@@ -381,7 +416,7 @@ func (e *Engine) synthWith(ctx context.Context, b *Backend, ver, text, voice, la
 				if !errors.As(err, &be) {
 					be = &Error{Backend: b.Name, Op: "cache-key", Reason: ctx.Err().Error(), Timeout: true}
 				}
-				return "", be
+				return "", false, "", be
 			}
 			e.o.Logf("voice: not using the cache for this sentence: %v", err)
 			keep = false
@@ -389,18 +424,39 @@ func (e *Engine) synthWith(ctx context.Context, b *Backend, ver, text, voice, la
 			ver += "\x00cache-key\x00" + fp
 		}
 	}
-	key := Key(b.Name, ver, voice, lang, text)
+	key = Key(b.Name, ver, voice, lang, text)
 	if keep {
 		if p, ok := e.cache.Get(key); ok {
-			return p, nil
+			wav = p
 		}
 	}
-	select {
-	case e.sem <- struct{}{}:
-	case <-ctx.Done():
-		return "", ctx.Err()
+	return key, keep, wav, nil
+}
+
+// synthWith synthesizes text (already cleaned) with b, whose version
+// printed ver, through the cache.
+func (e *Engine) synthWith(ctx context.Context, b *Backend, ver, text, voice, lang string) (string, error) {
+	key, keep, wav, err := e.lookup(ctx, b, ver, text, voice, lang)
+	if err != nil || wav != "" {
+		return wav, err
 	}
-	defer func() { <-e.sem }()
+	// The slot is held until the process has ended (run waits for it), so a
+	// call that was given up never overlaps the next one. Waiting for it
+	// does not use up the synth's own time.
+	sem := e.sem
+	if b.Name != Builtin {
+		sem = e.ext
+	}
+	select {
+	case sem <- struct{}{}:
+	case <-ctx.Done():
+		// as for cache-key above: the backend's failure
+		return "", &Error{Backend: b.Name, Op: "synth", Reason: "waiting for another synth: " + ctx.Err().Error(), Timeout: true}
+	}
+	defer func() { <-sem }()
+	if err := ctx.Err(); err != nil { // both were ready: run nothing
+		return "", &Error{Backend: b.Name, Op: "synth", Reason: err.Error(), Timeout: true}
+	}
 	tmp, err := e.tmpDir()
 	if err != nil {
 		return "", err
@@ -421,17 +477,59 @@ func (e *Engine) synthWith(ctx context.Context, b *Backend, ver, text, voice, la
 	return p, nil
 }
 
-// CacheKeyTime is how much longer than its synth one Synth may take: an
-// external backend runs cache-key before synth (10.3) within the caller's
-// time. It is the cache-key's time-out when the configured backend or the
-// fallback is external (either may synthesize the next sentence), else 0.
-func (e *Engine) CacheKeyTime() time.Duration {
-	for _, n := range []string{e.o.Backend, e.o.Fallback} {
-		if n != "" && n != Builtin {
-			return e.o.Timeouts.CacheKey
-		}
+// external: name is a backend other than the bundled say.
+func external(name string) bool { return name != "" && name != Builtin }
+
+// cacheKeyTime: an external backend runs cache-key before synth (10.3)
+// within the caller's time. It is the cache-key's time-out when the
+// configured backend or the fallback is external, else 0.
+func (e *Engine) cacheKeyTime() time.Duration {
+	if external(e.o.Backend) || external(e.o.Fallback) {
+		return e.o.Timeouts.CacheKey
 	}
 	return 0
+}
+
+// SynthTime is how long one Synth may take at most: what the caller gives
+// it before it cancels (fallback: the retry FallbackFor offers). It is a
+// backstop: each command the backend runs has its own, shorter time-out,
+// and a synth its own from when it starts. With an external backend it is
+// the wait for the slot (the synth ahead of time, or one being stopped),
+// cache-key, synth and stopping it.
+func (e *Engine) SynthTime(fallback bool) time.Duration {
+	t := e.o.Timeouts
+	if external(e.o.Fallback) || (!fallback && external(e.o.Backend)) {
+		return 2*(e.o.SynthTimeout+t.Grace) + t.CacheKey
+	}
+	return t.Synth + e.cacheKeyTime()
+}
+
+// SkipFor is asked before a sentence that is worth saying for only left
+// longer is synthesized: when the external backend in use could fail too
+// late for the fallback (the bundled say) to still say it, a synth that only
+// looks in the cache (the voice configured, at once) and otherwise fails as
+// that backend's, for FallbackFor to offer the fallback. nil: go ahead.
+func (e *Engine) SkipFor(left time.Duration) func(ctx context.Context, text, voice, lang string) (string, error) {
+	if !external(e.o.Backend) || e.o.Fallback != Builtin {
+		return nil
+	}
+	t := e.o.Timeouts
+	if left >= t.CacheKey+e.o.SynthTimeout+t.Grace+e.SynthTime(true) {
+		return nil
+	}
+	e.mu.Lock()
+	b, ver, on := e.using, e.usingVer, e.onFallback
+	e.mu.Unlock()
+	if b == nil || on {
+		return nil
+	}
+	return func(ctx context.Context, text, voice, lang string) (string, error) {
+		_, _, wav, err := e.lookup(ctx, b, ver, CleanText(text), voice, lang)
+		if err == nil && wav == "" {
+			err = &Error{Backend: b.Name, Op: "synth", Reason: "skipped: not in the cache"}
+		}
+		return wav, err
+	}
 }
 
 // FallbackFor is what the speech queue tries after Synth failed with err
