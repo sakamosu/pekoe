@@ -192,7 +192,8 @@ COMPOSE_PROJECT_NAME = "{{slug}}"
 
 - lockfile → パッケージマネージャ(pnpm-lock.yaml / yarn.lock / package-lock.json / bun.lock / uv.lock / poetry.lock / Cargo.toml / go.mod / Gemfile)
 - `test` は動かせるときだけ書く: コマンドの最初の語が pekoed の PATH にある(`bin/rails` のようにパスならリポジトリにある)こと、`npm` / `yarn` / `pnpm test` と `<pm> run <script>` なら package.json にその script があること(npm の雛形の `echo "Error: no test specified" && exit 1` は無いとみなす)。外れたら `# test = "yarn test"   # 書かなかった: yarn が PATH に無い` のように理由を添えてコメントアウトする。動かないコマンドを書くと Stop のたびに test が落ちて見えるため。ルールの表(`defaults/init.toml`)を書き換えても、この確かめは効く
-- `.tool-versions` `mise.toml` `.nvmrc` → `mise install`、`.envrc` → `direnv allow`
+- `.envrc` → `direnv allow`。ツールの版のファイル(`.tool-versions` `mise.toml` `.nvmrc` など)は見ない。以前は `mise install` を下書きしていたが、mise の無い・`mise install` だけでは済まない環境で setup が毎回落ちるので外した
+- ルールの表(`defaults/init.toml`)は `defaults/` に `.toml` が無いときだけ builtin から書き出し、builtin が変わっても書き直さない(ユーザーが編集するファイルなので)。古い既定の `mise` ルールが残っていれば、それを消すと止まる(`docs/commands.md`)
 - `git ls-files --others --ignored --exclude-standard` で実在する無視ファイルを列挙し、node\_modules や dist などの定番を除いた候補を見せて選んでもらう → `copy` に入る
 
 **ポート台帳** — worktree ごとに決定的なポートを割り、デーモンの状態 DB に記録する。dev server の衝突を消すだけでなく、ブラウザのタブ(URL のポート)→ worktree → セッションを機械的に結ぶ鍵になる。`[hooks] dev_stop` が成功しないまま消えたセッションのポートは、dev が残したもの(+20000 の Postgres など)と次のセッションがぶつからないよう、7 日間割り当てない(`held_ports`)。

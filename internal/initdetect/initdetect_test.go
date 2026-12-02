@@ -96,6 +96,33 @@ func TestDetectDraftsTestOnlyWhenItCanRun(t *testing.T) {
 	}
 }
 
+// mise is not detected: a version file (.tool-versions, .nvmrc, …) does not
+// draft `mise install` into setup, which failed for people without mise or
+// whose mise setup needs more than that.
+func TestDetectDoesNotDraftMiseInstall(t *testing.T) {
+	t.Setenv("PEKOE_HOME", t.TempDir()) // the builtin rules, fresh
+	fakeBin(t, "mise", "go")
+	files := map[string]string{"go.mod": "module x\n"}
+	for _, f := range []string{".tool-versions", "mise.toml", ".mise.toml", ".nvmrc", ".node-version", ".python-version", ".ruby-version"} {
+		files[f] = ""
+	}
+	res, err := Detect(repoWith(t, files), "example.com_x_y")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(res.TOML, "mise") {
+		t.Errorf("the draft mentions mise:\n%s", res.TOML)
+	}
+	for _, m := range res.Matched {
+		if m == "mise" {
+			t.Errorf("Matched = %v, want no mise", res.Matched)
+		}
+	}
+	if !strings.Contains(res.TOML, "go mod download") {
+		t.Errorf("the other rules still apply; draft:\n%s", res.TOML)
+	}
+}
+
 // Assignments before the command (a rule edited to `CI=1 yarn test`) are
 // the environment, not the command.
 func TestTestProblemSkipsTheEnvironment(t *testing.T) {
