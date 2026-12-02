@@ -5,17 +5,21 @@
 # files use it.
 #
 # description: one line, English (UI text). default: what `pekoe style`
-# gives when neither file sets the slot; may be empty.
+# gives when neither file sets the slot; may be empty. Agents read it, so
+# it is Japanese like the skills, and neutral: what differs by person or
+# repository (language, CI policy) is the person's to set.
 
 [[slot]]
 name = "pr-body"
 description = "how to write a pull request's title and body"
-default = ""
+default = """
+リポジトリやユーザーの PR の決まり(`.github/pull_request_template.md`、CONTRIBUTING、ユーザーの PR 作成コマンドなど)があればそれに従う。無ければ、本文に `## Summary`(何を変えたか 1〜3 文)・`## Changes`(主な変更の箇条書き)・`## Test Plan`(確かめたこと)を書き、完了する Issue があれば `Closes #<n>` を入れる。タイトルはリポジトリのコミットの件名の慣習に合わせる。"""
 
 [[slot]]
 name = "ci"
 description = "whether and how to add or change CI"
-default = ""
+default = """
+CI を足す・変えるかは、依頼の完了条件とリポジトリの決まりに従う。"""
 
 [[slot]]
 name = "measure"

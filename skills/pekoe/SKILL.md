@@ -98,7 +98,7 @@ pekoe --json wait --slug feat-csv-export --on report,done,failed,waiting,removed
 
 pekoed はエージェント(人間用トークン `human-token` を持たない呼び出し)には次だけを許す。ほかは `only a person can do this` で断られる。
 
-- 許される: `pekoe ls`・`wait`・`send`・`reports`・`stats`・`tip`・`conflicts`(10 秒以内に続けて呼ぶと前の結果)・`cleanup`(一覧だけ)・`update --check`・自分のセッションの `pekoe dev` と hooks の `pekoe event`。作業セッションの `report`・`ask-human`・`inbox`(一覧・1 件・自分の問いの `withdraw`)は pekoe-work スキル、`ledger` は tapi の窓からだけ
+- 許される: `pekoe ls`・`wait`・`send`・`reports`・`stats`・`tip`・`conflicts`(10 秒以内に続けて呼ぶと前の結果)・`cleanup`(一覧だけ)・`update --check`・`style`(人が書いたスタイルを読むだけ)・自分のセッションの `pekoe dev` と hooks の `pekoe event`。作業セッションの `report`・`ask-human`・`inbox`(一覧・1 件・自分の問いの `withdraw`)は pekoe-work スキル、`ledger` は tapi の窓からだけ
 - 条件つき:
   - `pekoe new`: pekoe が知っているリポジトリ(セッションがある・あった、設定がある)だけ。新しいリポジトリは `a repository pekoe does not know yet` で断られる(最初のセッションは人に TUI か端末で作ってもらう)
   - `pekoe land`: origin のあるリポジトリだけ(origin がないと base をその場で進めるので人間だけ)
