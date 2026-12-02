@@ -617,6 +617,16 @@ func (d *Daemon) runNew(c *creation, slug string, repo *repoInfo, p newP) {
 			d.stepDetail(slug, i, s.Path+" · existing branch "+s.Branch)
 			return gitx.AddWorktree(repo.Dir, s.Path, s.Branch, s.Base)
 		}
+		if p.Base != "" {
+			// --base another branch that is not merged yet: the PR stacks
+			// on it (unmergedbase.go). Started all the same.
+			if w := d.unmergedBaseWarning(ctx, s, d.defaultBaseOf(s)); w != "" {
+				warn(w)
+			}
+			if err := ctx.Err(); err != nil {
+				return err // cancelled during the fetch
+			}
+		}
 		if s.Hold {
 			// queue.go: it waited for sessions to land (merge); start
 			// from the base as the remote has it now
