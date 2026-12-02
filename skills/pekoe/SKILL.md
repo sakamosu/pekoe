@@ -77,7 +77,7 @@ EOF
 
 ## 待つ(ポーリングしない)
 
-作ったセッションの setup や報告を待つときは、`sleep` のループで `pekoe ls` を叩かない(起きるたびにトークンを使う)。`pekoe wait` を Claude Code のバックグラウンド実行(`run_in_background`)で 1 回走らせ、返ってくるまで何もしない。待っている間はトークンを使わない。
+作ったセッションの setup や報告を待つときは、`sleep` のループで `pekoe ls` を叩かない(起きるたびにトークンを使う)。`pekoe wait` を Claude Code のバックグラウンド実行(`run_in_background`)で 1 回走らせ、返ってくるまで何もしない。待っている間はトークンを使わない。1 本のセッションを待つ例:
 
 ```sh
 pekoe --json new feat/csv-export --prompt "…"        # 返り値の slug と cursor を覚える
@@ -87,33 +87,33 @@ pekoe --json wait --slug feat-csv-export --on started,failed,removed --since <ne
 pekoe --json wait --slug feat-csv-export --on report,done,failed,waiting,removed --since <前の cursor> --timeout 1h
 ```
 
-- `--on` には `removed` も入れる。作成中に人が cancel / `pekoe rm` するとセッションは `started` にも `failed` にもならず消える(`removed`)ので、入れないと timeout まで返らない
+- 1 本を待つときは `done` と `removed` を入れる。`done` で報告せずに止まったこと(`…: done (no report)`)に、`removed` で作成中に人が cancel / `pekoe rm` したこと(`started` にも `failed` にもならない)に気づける。入れないと timeout まで返らない
+- 複数のセッションを `--mine` でまとめて待つときは `done` などを付けない(空振りが増える)。人の答えや CI も待つときを含め、pekoe-orchestrate スキルの「待ち方」
 - `--since` には `pekoe new` か前の `wait` が返した `cursor` を必ず渡す。`--since` なしは「今から」なので、`new` が返ってから待ち始めるまでに起きたこと(すぐ済む setup・早い報告)を取りこぼす
 - 返り値の `changes[].summary` に `feat-csv-export: started (running)`・`…: failed: <エラー>`・`…: report done: <要約>` などが 1 行で入る。中身は `pekoe reports <slug>` や `pekoe --json ls` で読む
 - `timed_out: true` なら何も起きていない。同じ `cursor` でもう一度待つ。`reset: true`(pekoed の再起動)なら `pekoe --json ls` で今の状態を読み直す
-- `--slug` は `,` で複数並べられる。自分が pekoe の窓の中にいれば(`$PEKOE_SESSION` がある)`--slug` の代わりに `--mine`(自分が作ったセッション全部)も使える。pekoe の外で起動した main では `--mine` は断られる(か、人が作ったセッションまで混ざる)ので `--slug` で待つ
-- 複数のセッションを回す・人の答えや CI も待つときの待ち方は pekoe-orchestrate スキルの「待ち方」
+- `--slug` は `,` で複数並べられる。`--mine`(自分が作ったセッション全部)は pekoe の窓の中(`$PEKOE_SESSION` がある)からだけ。pekoe の外で起動した main では断られる(か、人が作ったセッションまで混ざる)ので `--slug` で待つ
 
 ## 人間だけの操作
 
-pekoed がエージェント(人間用トークン `human-token` を持たない呼び出し)に許すのは、`pekoe ls`・`pekoe new`・`pekoe wait`・`pekoe send`・`pekoe land`・landed のセッションの `pekoe rm`・`pekoe conflicts`・`pekoe cleanup`(一覧だけ)・`pekoe reports`・`pekoe stats`・`pekoe tip`・自分のセッションの `pekoe dev` と hooks の `pekoe event` だけ(作業セッション用の `report`・`ask-human`・`inbox`(一覧・1 件・自分の問いの `withdraw`)は pekoe-work スキル、tapi chat の `ledger` は tapi の窓からだけ。`pekoe conflicts` は 10 秒以内に続けて呼ぶと前の結果が返る)。`pekoe new` は pekoe が既に知っているリポジトリ(セッションがある・あった、設定がある)でだけ通り、新しいリポジトリでは `a repository pekoe does not know yet` で断られる(最初のセッションはユーザーに TUI か端末で作ってもらう)。`pekoe land` は origin のあるリポジトリでだけ通る(origin がないと base をその場で進めるので人間だけの操作)。`pekoe rm` は `landed` のセッション(マージ済みで、pekoed が worktree をもう消したもの)を一覧から消すときだけ通る。ほかの状態のセッション・`--force`・worktree が残っている landed のセッションの rm は人間だけの操作。許可待ちへの回答(`pekoe answer`)・生キー・`pekoe init`・別のセッションの `pekoe dev`・run 窓でのコマンド実行・`pekoe open` / `review` / `issues`・`pekoe daemon`(`stop` / `restart` / `status`)などは、エージェントから実行すると `only a person can do this` で断られる。pekoe 自身の入れ替え(`pekoe update`)も同じで、`$PEKOE_SESSION` がある・`human-token` を読めないところからは断られる(`pekoe update --check` で新しい版があるか見るのは誰でもできる)。
+pekoed はエージェント(人間用トークン `human-token` を持たない呼び出し)には次だけを許す。ほかは `only a person can do this` で断られる。
 
-- 断られたら、回避しようとせず(トークンのファイルを探して読む、tmux で直接キーを送る、など)、ユーザーに TUI か自分の端末でやってもらうよう伝える
-- ユーザーには、`Bash(pekoe *)` のように pekoe を丸ごと許可せず、`pekoe ls` / `pekoe --json ls` / `pekoe --json new …` / `pekoe send …` だけを許可すること、Claude Code のエージェントは pekoe が渡す sandbox の設定でトークンのファイルを読めないこと(`[agents.claude] sandbox = false` にしていなければ)を伝える。sandbox の中ではビルドキャッシュへの書き込みや許していないドメインへの接続が断られる。断られたら回避せず、`~/.claude/settings.json` に `allowWrite` / `allowedDomains` を足す方法(pekoe の README.ja.md「エージェントに pekoe を使わせるときの権限」)をユーザーに伝える
+- 許される: `pekoe ls`・`wait`・`send`・`reports`・`stats`・`tip`・`conflicts`(10 秒以内に続けて呼ぶと前の結果)・`cleanup`(一覧だけ)・`update --check`・自分のセッションの `pekoe dev` と hooks の `pekoe event`。作業セッションの `report`・`ask-human`・`inbox`(一覧・1 件・自分の問いの `withdraw`)は pekoe-work スキル、`ledger` は tapi の窓からだけ
+- 条件つき:
+  - `pekoe new`: pekoe が知っているリポジトリ(セッションがある・あった、設定がある)だけ。新しいリポジトリは `a repository pekoe does not know yet` で断られる(最初のセッションは人に TUI か端末で作ってもらう)
+  - `pekoe land`: origin のあるリポジトリだけ(origin がないと base をその場で進めるので人間だけ)
+  - `pekoe rm`: `landed` で、pekoed が worktree をもう消したものだけ(一覧から消す)。ほかの状態・`--force`・worktree が残っている landed は人間だけ
+- 人間だけ: 許可待ちへの回答(`pekoe answer`)・生キー・`pekoe init`・別のセッションの `pekoe dev`・run 窓でのコマンド実行・`pekoe open` / `review` / `issues`・`pekoe daemon`(`stop` / `restart` / `status`)・`pekoe update`(`$PEKOE_SESSION` がある・`human-token` を読めないところからは断られる)
+
+断られたら回避しない(トークンのファイルを探して読む、tmux で直接キーを送る、など)。ユーザーに TUI か自分の端末でやってもらう。
+
+ユーザーには、`Bash(pekoe *)` のように pekoe を丸ごと許可せず、`pekoe ls` / `pekoe --json ls` / `pekoe --json new …` / `pekoe send …` だけを許可すること、Claude Code のエージェントは pekoe が渡す sandbox の設定でトークンのファイルを読めないこと(`[agents.claude] sandbox = false` にしていなければ)を伝える。sandbox の中ではビルドキャッシュへの書き込みや許していないドメインへの接続が断られる。断られたら回避せず、`~/.claude/settings.json` に `allowWrite` / `allowedDomains` を足す方法(pekoe の README.ja.md「エージェントに pekoe を使わせるときの権限」)をユーザーに伝える
 
 ## やらないこと
 
-- `pekoe land`(push と PR 作成)、マージ、`pekoe rm` / worktree 削除、`pekoe answer`(他セッションの許可に代わりに答える。そもそもエージェントからは断られる)は、ユーザーに明示的に頼まれたときだけ。landed のセッションの片付け(`pekoe rm <slug> --yes`。一覧から消すだけ)は、頼まれればハブでできる。それ以外の rm はユーザーに TUI か端末でやってもらう
+- `pekoe land`(push と PR 作成)、マージ、`pekoe rm` / worktree 削除は、ユーザーに明示的に頼まれたときだけ。landed のセッションの片付け(`pekoe rm <slug> --yes`。一覧から消すだけ)は、頼まれればハブでできる。それ以外の rm と `pekoe answer` はユーザーに TUI か端末でやってもらう
 - 自分自身のセッション(環境変数 `$PEKOE_SESSION` の slug)に `pekoe send` しない
 - 同じ作業のために何個もセッションを作らない。並行させる理由がある単位でだけ分ける。既存セッションの続きなら `pekoe send` で足す
-- `pekoe update`(pekoe を GitHub のリリースに入れ替える)は、ユーザーに頼まれたときだけ。ただし人間だけの操作なのでエージェントからは断られる。頼まれたら `pekoe update --check` で新しい版があるかを見て、入れ替えはユーザーに自分の端末で `pekoe update` してもらう
-- 本物のデーモンを止めたり壊したりしない。引数なしの `pekoe daemon stop` / `pekoe daemon restart` は、ユーザーに頼まれたときだけ実行する(どちらも人間だけの操作で、エージェントからは断られる)。`tmux -L pekoe kill-server` や、`PEKOE_TMUX_SOCKET` を空や `pekoe` にしたままの `pekoe daemon stop --kill-agents` は使わない(全エージェントが止まる)
-
-## 隔離した環境で動作確認するとき
-
-本物のデーモンを汚さずに pekoe の動きを確かめたいときは、`PEKOE_HOME` / `PEKOE_SOCK` / `PEKOE_TMUX_SOCKET` / `PEKOE_WORKTREES` を一時的な値にして、別のデーモンを立てる。
-
-- pekoe リポジトリなら `scripts/sandbox.sh` を使う(抜けると tmux サーバーごと片付く)
-- 手で立てたときは、最後に同じ環境変数のまま `pekoe daemon stop --kill-agents --yes` で片付ける。`pekoe daemon stop` だけでは tmux サーバーが残る
-- 片付けた後、`ps ax | grep 'tmux -L <ソケット名>'` で残っていないことを確かめる
-- 新しいセッションに隔離環境での確認を任せるときも、プロンプトにこの片付けを書く
+- `pekoe update` を頼まれたら、`pekoe update --check` で新しい版があるかを見て、入れ替えはユーザーに自分の端末で `pekoe update` してもらう
+- 本物のデーモンを止めたり壊したりしない。`tmux -L pekoe kill-server` や、`PEKOE_TMUX_SOCKET` を空や `pekoe` にしたままの `pekoe daemon stop --kill-agents` は使わない(全エージェントが止まる)
+- 隔離した環境で pekoe の動きを確かめる(任せる)ときは、先にこのスキルのディレクトリの references/sandbox.md を読む
