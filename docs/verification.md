@@ -16,6 +16,8 @@ Nov 7, 2026 時点。各項目の実装箇所と、どう確かめたかの記�
 | Claude Code の使い方を変えない | pty にキー入力と同じ形で書き込む(複数行は bracketed paste)。状態は hooks から受け取る | 実機の Claude Code で、プロンプト・許可・Stop が hooks から反映された |
 | 段階的に差し替えられる | `engine.Engine` インターフェースの裏に tmux エンジン | daemon テストは偽エンジンで動き、本番は tmux エンジン |
 | レビューを中心に置く | レビュー地点 `review-<n>`、hunk 単位の承認、hunk とプロンプトの対応 | e2e と `TestSessionLifecycleAndReview` |
+| 証拠が主、レビューは証拠で示せないものに | スキルの文(pekoe-work の「確かめ方」、pekoe-review の「読み方」「結果を残す」)。関門(`merge.check` の review)は変えていない。証拠で関門を揃える仕組みは未実装で、設計の案は [verify-stage.md](verify-stage.md) | 文だけ。`pekoe skills install` で入ることを `scripts/sandbox.sh` で確認 |
+| 足す前に引けないか | スキルの文(pekoe-work の「計画」、pekoe-review の「見るもの」、pekoe-orchestrate の「依頼を受けたら」) | 同上 |
 
 ## セッションと状態
 

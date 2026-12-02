@@ -25,6 +25,7 @@ tapi(`$PEKOE_SESSION` が `+tapi`)でも、main のチェックアウトのエ�
 
 ## 依頼を受けたら
 
+- セッションや PR を足す前に、既存のセッションへの `pekoe send <slug> -` で済まないか、やらないで済まないかを見る。同じ作業に何本もセッションを作らない
 - 1 PR で済むか分けるかを決める。分けるのは、独立にレビュー・マージできて、触るファイルが重ならない単位だけ。迷ったら 1 本
 - 分けたものに順序があるなら `pekoe new … --after <先のセッションの slug>` で記録する(複数可)。`--after` だけなら記録して表示するだけで起動は止まらない。先のものの変更に乗る作業は `--hold` を足して今作っておく: 先のものが landed(PR がマージされた)になるまで `queued` で待ち、そのとき origin の base から始まる(下の「並行の約束」)。`--after` に渡せるのは今あるセッションだけ(先に作る。landed のものも渡せる)。自分自身・循環と、pekoe が作っていないセッション(`pekoe open` した本体のチェックアウト。land しない)は断られる
 - tapi では依頼の id を `pekoe new … --request <id>` で結ぶ(自分や人が閉じた依頼なら断られ、セッションは作られない)。後から結ぶなら `pekoe ledger link <id> <slug>`
@@ -146,7 +147,6 @@ pekoe --json ask-human "gh auth login をお願いします" --kind login
 - まだマージされていない作業のブランチを `--base` にしない(PR が積み重なり、先のマージ後に載せ直しと再レビューが要る。`pekoe new` も警告する)。先の変更に乗るなら `--after <先> --hold`。例外は独立レビューの `pekoe new review/<slug> --base <作業のブランチ>`
 - 依頼をまとめて並べてよい。人が `[orchestrator] max_running` を決めていれば、超えた分の `pekoe new` は `state: queued`(`queue` に理由)で返り、空いたら古い順に pekoe が始める。自分で数えて作るのを遅らせない。始まったことは `pekoe wait --slug <slug> --on started,failed,removed --since <new の cursor>` で分かる(queued の間はエージェントがいないので `pekoe send` は届かない)
 - `--hold` で待っているセッションの先が `failed` になっても待ち続ける(`queue` に `(X failed)`)。先を直すか、待つのをやめるなら人に `pekoe rm <slug>` を頼む(queued のセッションも、エージェントからは消せない)。先が landed にならずに rm されると、待っていたものは `failed`(`--hold: X was removed before it landed`)になるので、要るなら `--after` を変えて作り直す
-- 同じ作業に何本もセッションを作らない。続きは `pekoe send <slug> -` で足す
 
 ## 他の層のセッション
 
