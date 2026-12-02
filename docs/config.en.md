@@ -163,7 +163,7 @@ Rules you want the agents to follow that may differ by person or repository (how
 - `~/.config/pekoe/style.md`: every repository
 - `~/.config/pekoe/repos/<repo-id>.md`: that repository only (next to `repos/<repo-id>.toml`)
 
-Each slot is a heading `## <slot>` with its text below. The slots are pekoe's; these are the four there are (their defaults are empty for now):
+Each slot is a heading `## <slot>` with its text below. The slots are pekoe's; these are the four there are. The defaults are neutral (`pr-body`: follow the repository's or the person's PR rules, else Summary / Changes / Test Plan; `ci`: follow the request's done criteria and the repository's rules; the others are empty). Your own rules, such as the body's language or "do not add CI", go here. The bundled skills and tapi read `pekoe style` first and put a slot's text before the skills' defaults (the request's done criteria and don'ts still come first, and a style never loosens the safety lines: human-only operations, merging, independent review).
 
 | Slot | What goes in it |
 | --- | --- |
