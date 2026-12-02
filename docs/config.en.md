@@ -155,3 +155,36 @@ For a repository whose `repos/<repo-id>.toml` has `[watch] enable = true`, pekoe
 - pekoed writes nothing to GitHub (no comments, labels or assignees). Without `gh` logged in it does nothing (pekoed's log says why)
 
 `pekoe config check` checks `repos/*.toml` along with `config.toml` (unknown keys, `[watch]`, `[merge] method`, `[review] required = false` with an empty `[hooks] test`). The design is in [orchestration.md, 「issue 監視モード」](orchestration.md#issue-監視モード) (Japanese).
+
+## Style (style.md)
+
+Rules you want the agents to follow that may differ by person or repository (how a PR body reads, whether to add CI, how to measure) go in Markdown files in the config directory. The bundled skills are overwritten every time pekoed starts, so edits there do not last; the style files are yours, and pekoe never writes them.
+
+- `~/.config/pekoe/style.md`: every repository
+- `~/.config/pekoe/repos/<repo-id>.md`: that repository only (next to `repos/<repo-id>.toml`)
+
+Each slot is a heading `## <slot>` with its text below. The slots are pekoe's; these are the four there are (their defaults are empty for now):
+
+| Slot | What goes in it |
+| --- | --- |
+| `pr-body` | how to write a pull request's title and body |
+| `ci` | whether and how to add or change CI |
+| `measure` | how to measure and report performance |
+| `notes` | anything else the agents should follow (free text) |
+
+```markdown
+## pr-body
+Title in English, body in Japanese. Always write ## Summary and ## Test Plan.
+
+## ci
+Do not add CI workflows; check with make test locally.
+```
+
+- **Layering**: default ← `style.md` ← `repos/<repo-id>.md`. When both files set a slot, the repository's text wins whole (nothing is appended). A heading with no text under it sets the slot to empty
+- **Reading it**: `pekoe style` prints the layered result slot by slot with where each came from (`default` / `style.md` / `repos/<repo-id>.md`); `--json`, `pekoe style <slot>` for one, `--repo R` for another repository. The repository is the calling session's (a work session's own); tapi chat gets `style.md` and the defaults only. Outside every session (your terminal) it is the repository of the current directory
+- **Headings**: only a line starting with `## ` is a slot heading (`#` and `###` are text; slot names are not case sensitive; a closing `##` is fine). `##` inside a code block (```` ``` ```` / `~~~`) is text. An unknown slot, a slot's second heading (the first one is used) and text before the first heading are not used: `pekoe style` warns on stderr (`warnings` with `--json`), `pekoe config check` lists them as problems
+- **Size**: up to 64 KiB per file, UTF-8. A larger file, one that is not UTF-8 or one that cannot be read is not used at all (with a warning; the other layers still apply). A missing or empty file is the same as no layer
+- **pekoed reads them**: the agents' sandbox can neither read nor write the config directory ([Letting agents use pekoe: permissions](agent-permissions.en.md)), so `pekoe style` has pekoed read them (the API's `style.get`, callable without the token, from work sessions and tapi chat). There is no API that writes a style. Nothing is read from inside a repository, so an agent cannot rewrite its own rules (the same reason `[review] required` lives in `repos/<repo-id>.toml`)
+- **It loosens nothing**: the style is handed to the agents as instructions, nothing more. pekoed decides nothing by it (merge evidence, whether an independent review is needed, land's tests …): writing "no review needed" does not change `[review] required`
+
+`pekoe config check` checks `style.md` and `repos/*.md` too (unknown slots, a slot set twice, text outside any slot, a file too large or not UTF-8).

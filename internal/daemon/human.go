@@ -105,7 +105,11 @@ var agentMethods = map[string]string{
 	// [keys] prefix only, which tapi chat's sandbox hides with the rest of
 	// config.toml; a key name, no secret
 	"tips.prefix": "`pekoe tip --list` / `pekoe tip <id>` in an agent's sandbox write ^q as [keys] prefix; no params, reads only that setting",
-	"stats":       "tapi chat and the hub agent answer how many PRs merged and how many tokens were used (`pekoe stats`); counts only, no agent text; reads only the new lines of the transcripts the hooks named",
+	// the person's style (internal/style): text they wrote for the agents
+	// in the config directory, which the agents' sandbox hides; read only,
+	// never a file inside a repository
+	"style.get": "the agents read the person's style (`pekoe style`): style.md and repos/<repo-id>.md layered over the built-in defaults, for the caller's session's repository (none for tapi chat) or --repo; reads only those two files (a --repo given as a path also runs git to find the repository and reads its repos/<repo-id>.toml, as repo.resolve does); writes nothing",
+	"stats":     "tapi chat and the hub agent answer how many PRs merged and how many tokens were used (`pekoe stats`); counts only, no agent text; reads only the new lines of the transcripts the hooks named",
 }
 
 // humanMethods: every other registered method, with why an agent may not

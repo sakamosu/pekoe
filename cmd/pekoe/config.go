@@ -22,6 +22,7 @@ import (
 
 	"pekoe/internal/config"
 	"pekoe/internal/paths"
+	"pekoe/internal/style"
 )
 
 func cmdConfig(args []string) error {
@@ -212,8 +213,9 @@ func problemCount(n int) string {
 	return fmt.Sprintf("%d problem%s", n, plural(n))
 }
 
-// checkConfig lists what is wrong in config.toml and in each repository's
-// repos/<repo-id>.toml; problems make it fail.
+// checkConfig lists what is wrong in config.toml, in each repository's
+// repos/<repo-id>.toml and in the style files (style.md, repos/*.md);
+// problems make it fail.
 func checkConfig(path string, out io.Writer) error {
 	type problem struct {
 		Key   string `json:"key,omitempty"`
@@ -241,8 +243,15 @@ func checkConfig(path string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	styles, err := checkStyles(paths.StyleFile(), paths.ReposConfigDir())
+	if err != nil {
+		return err
+	}
 	total := len(ps)
 	for _, r := range repos {
+		total += len(r.problems)
+	}
+	for _, r := range styles {
 		total += len(r.problems)
 	}
 	if jsonOut {
@@ -254,7 +263,11 @@ func checkConfig(path string, out io.Writer) error {
 		for _, r := range repos {
 			ro = append(ro, repoOut{r.path, list(r.problems)})
 		}
-		printJSON(map[string]any{"path": path, "exists": exists, "problems": list(ps), "repos": ro})
+		so := []repoOut{}
+		for _, r := range styles {
+			so = append(so, repoOut{r.path, list(r.problems)})
+		}
+		printJSON(map[string]any{"path": path, "exists": exists, "problems": list(ps), "repos": ro, "style": so})
 	} else {
 		switch {
 		case !exists:
@@ -265,7 +278,7 @@ func checkConfig(path string, out io.Writer) error {
 			fmt.Fprintf(out, "%s has %s:\n", path, problemCount(len(ps)))
 			printProblems(out, ps)
 		}
-		for _, r := range repos {
+		for _, r := range append(repos, styles...) {
 			if len(r.problems) == 0 {
 				fmt.Fprintln(out, "ok:", r.path)
 				continue
@@ -275,7 +288,7 @@ func checkConfig(path string, out io.Writer) error {
 		}
 	}
 	if total > 0 {
-		if len(repos) == 0 {
+		if len(repos) == 0 && len(styles) == 0 {
 			return fmt.Errorf("%s in %s", problemCount(total), path)
 		}
 		return fmt.Errorf("%s in the config files", problemCount(total))
@@ -310,6 +323,42 @@ func checkRepoConfigs(dir string) ([]repoCheck, error) {
 			continue
 		}
 		out = append(out, repoCheck{p, config.CheckRepo(b)})
+	}
+	return out, nil
+}
+
+// checkStyles checks the style files (internal/style): style.md, then
+// every repos/*.md in name order. Missing ones are left out.
+func checkStyles(global, reposDir string) ([]repoCheck, error) {
+	files := []string{global}
+	es, err := os.ReadDir(reposDir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	for _, e := range es {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".md") {
+			files = append(files, filepath.Join(reposDir, e.Name()))
+		}
+	}
+	var out []repoCheck
+	for _, p := range files {
+		b, err := style.ReadFile(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			out = append(out, repoCheck{p, []config.Problem{{Msg: "cannot be read: " + err.Error(), Fatal: true}}})
+			continue
+		}
+		var ps []config.Problem
+		for _, sp := range style.Check(b) {
+			key := ""
+			if sp.Line > 0 {
+				key = fmt.Sprintf("line %d", sp.Line)
+			}
+			ps = append(ps, config.Problem{Key: key, Msg: sp.Msg, Fatal: sp.Fatal})
+		}
+		out = append(out, repoCheck{p, ps})
 	}
 	return out, nil
 }
