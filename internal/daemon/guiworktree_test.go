@@ -35,6 +35,12 @@ func TestGUIWorktrees(t *testing.T) {
 	if w := doGUI(t, h, guiReq{method: "POST", path: "/api/sessions", bearer: s, body: map[string]any{"repo_id": rs[0].ID, "branch": "feat/wt"}}); w.Code != 200 {
 		t.Fatalf("new: %d %s", w.Code, w.Body)
 	}
+	// session.new makes the worktree in the background (runNew): wait for
+	// it, or the list may come while git worktree add is half way (the new
+	// worktree listed with git's placeholder HEAD and no branch yet)
+	if s := waitCreated(t, d, "feat-wt"); s.State == state.Failed {
+		t.Fatalf("not made: %+v", s)
+	}
 	// a worktree a person made by hand, outside ~/worktrees
 	bare := filepath.Join(t.TempDir(), "by-hand")
 	if out, err := exec.Command("git", "-C", repo, "worktree", "add", "-q", "-b", "by-hand", bare).CombinedOutput(); err != nil {
