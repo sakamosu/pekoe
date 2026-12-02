@@ -559,19 +559,32 @@ func TestStartRepoWithoutSessions(t *testing.T) {
 	if r := m.curRepo(); r == nil || r.Dir != docs.Dir {
 		t.Fatalf("start repository: %+v", r)
 	}
-	// started in web: its first session is selected
+	// started in web: the tapi row is selected, web stays the repository
 	m = repoModel(t, "none", 180)
 	web := appB
 	web.Cwd = true
 	m.repos = []daemon.KnownRepo{appA, web}
 	m.homePicked = false
 	m.pickHome()
-	if m.current().Slug != "web-1" || m.chosen != nil {
-		t.Fatalf("start in web: %s", m.current().Slug)
+	if !m.onTapiRow() || m.chosen != nil {
+		t.Fatalf("start in web: sel %d chosen %+v", m.sel, m.chosen)
+	}
+	if r := m.curRepo(); r == nil || r.Dir != web.Dir {
+		t.Fatalf("start in web: repository %+v", r)
+	}
+	// moving to a session makes its repository the current one
+	m.onKey(key("j"))
+	if s := m.current(); s == nil || s.Slug != "api-1" {
+		t.Fatalf("j from the tapi row: %v", s)
+	}
+	if r := m.curRepo(); r == nil || r.Dir != appA.Dir {
+		t.Fatalf("after j: repository %+v", r)
 	}
 }
 
-// The real start-up: session.list and repo.list answer in either order.
+// The real start-up: session.list and repo.list answer in either order,
+// and pekoe starts on the tapi row (people mostly begin by asking tapi),
+// with the repository it was started in as the current one.
 func TestStartUpFollowsStartRepo(t *testing.T) {
 	for _, reposFirst := range []bool{false, true} {
 		t.Setenv("PEKOE_COLOR", "none")
@@ -590,15 +603,43 @@ func TestStartUpFollowsStartRepo(t *testing.T) {
 			m.Update(ss)
 			m.Update(rs)
 		}
-		if s := m.current(); s == nil || s.Slug != "web-1" || m.repoKey != appB.Dir {
-			t.Fatalf("reposFirst=%v: current %v, repoKey %q", reposFirst, s, m.repoKey)
+		if !m.onTapiRow() || m.current() != nil || !m.dashShown() || m.repoKey != appB.Dir {
+			t.Fatalf("reposFirst=%v: sel %d, current %v, repoKey %q", reposFirst, m.sel, m.current(), m.repoKey)
 		}
-		// later reloads keep the user's selection
-		m.onKey(key("k"))
+		// later reloads keep the selection: the tapi row ...
 		m.Update(ss)
-		if m.current().Slug != "api-1" {
-			t.Fatalf("reload moved the selection: %s", m.current().Slug)
+		m.Update(rs)
+		if !m.onTapiRow() {
+			t.Fatalf("reposFirst=%v: reload left the tapi row: sel %d", reposFirst, m.sel)
 		}
+		// ... and the session the user moved to
+		m.onKey(key("j"))
+		m.Update(ss)
+		m.Update(rs)
+		if s := m.current(); s == nil || s.Slug != "api-1" {
+			t.Fatalf("reposFirst=%v: reload moved the selection: %v", reposFirst, s)
+		}
+	}
+}
+
+// The start-up selection is the tapi row even with no session at all, and
+// a session created afterwards does not take it.
+func TestStartUpOnTapiRowWithoutSessions(t *testing.T) {
+	t.Setenv("PEKOE_COLOR", "none")
+	m := newModel(nil, "/src/web")
+	m.tapi.splash = false
+	m.width, m.height = 180, 40
+	web := appB
+	web.Cwd = true
+	m.Update(sessionsMsg{})
+	m.Update(reposMsg{appA, web})
+	if !m.onTapiRow() {
+		t.Fatalf("no sessions: sel %d", m.sel)
+	}
+	b, _ := json.Marshal(sess("web-1", appB, state.Creating, time.Now()))
+	m.Update(evMsg(client.Event{Event: "session.created", Data: b}))
+	if !m.onTapiRow() {
+		t.Fatalf("session.created moved the selection: sel %d", m.sel)
 	}
 }
 

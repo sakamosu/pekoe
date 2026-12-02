@@ -106,7 +106,7 @@ type model struct {
 	repoSynced  bool
 	repoTitle   string // the repository name in the window title (repoSync)
 	sessionsIn  bool   // the first session.list answered
-	homePicked  bool   // the start-up selection followed the repository pekoe was started in
+	homePicked  bool   // the start-up selection (pickHome: the tapi row) is done
 	homeAsked   bool   // a repo.list with the cwd answered (loadRepos passes it no more)
 	homeID      string // the repository pekoe was started in, as that list marked it
 	filter      string
