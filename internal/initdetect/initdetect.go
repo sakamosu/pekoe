@@ -37,12 +37,6 @@ const builtin = `# pekoe init の検出ルール。先頭から順に評価し�
 # 自由に書き換えてよい(pekoe は実行時にこのファイルを読まない)。
 
 [[rule]]
-name  = "mise"
-files = [".tool-versions", "mise.toml", ".mise.toml", ".nvmrc", ".node-version", ".python-version", ".ruby-version"]
-setup = ["mise install"]
-order = 0
-
-[[rule]]
 name  = "direnv"
 files = [".envrc"]
 setup = ["direnv allow"]
@@ -120,7 +114,8 @@ order = 10
 `
 
 // Rules loads ~/.config/pekoe/defaults/*.toml, writing the builtin set the
-// first time so the user has something to edit.
+// first time so the user has something to edit. An existing file is never
+// rewritten, so a later change to builtin reaches only a fresh defaults dir.
 func Rules() ([]Rule, error) {
 	dir := paths.DefaultsDir()
 	if err := os.MkdirAll(dir, paths.DirPerm); err != nil {

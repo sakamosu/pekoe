@@ -58,3 +58,5 @@ README の「[コマンド](../README.ja.md#コマンド)」の詳しい版で�
 ## pekoe init が下書きするもの
 
 `pekoe init` は、lockfile・`.envrc`・git の無視ファイルから setup や copy を推測し(`test` は実行できるときだけ書きます。条件は、`yarn` などのコマンドが pekoed の PATH にあること、`npm` / `yarn` / `pnpm test` なら package.json に `scripts.test` があることです。満たさなければ、理由を添えてコメントアウトした形で下書きします)、コピーする無視ファイルを番号で選んでもらってから書き込みます。書き込んだら、リポジトリ本体のチェックアウトでエージェント(main セッション。`pekoe open <repo> --new` と同じ)を起動し、TUI にそのリポジトリが表示されるようにします。すでにあれば何もしません。`--no-open` を付けると起動しません。起動できなかったときも init は成功として扱い、`pekoe open <path> --new` で作れることを案内します。手で起動したエージェントは `pekoe adopt` で、既存の worktree は `pekoe open` で取り込めます。
+
+検出のルールは `~/.config/pekoe/defaults/init.toml` にあり、自由に書き換えられます。このファイルは `defaults/` に `.toml` が 1 つも無いときに `pekoe init` が既定のルールを書き出すもので、pekoe を更新しても書き直しません。以前の既定には `.tool-versions`・`mise.toml`・`.nvmrc` などから `setup` に `mise install` を入れるルール(`name = "mise"`)がありましたが、今の既定にはありません。そのころに書き出された `init.toml` を使っていて下書きに `mise install` が入るなら、そのファイルから `name = "mise"` の `[[rule]]` を消してください(ファイルごと消せば、次の `pekoe init` で今の既定が書き出されます)。すでに書き込んだ `repos/<repo-id>.toml` の `setup` は、別に直してください。
