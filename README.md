@@ -219,6 +219,7 @@ The everyday ones and the ones agents use. Each command in detail, with its limi
 | `pekoe daemon stop --kill-agents [--yes]` | Also stop the tmux server. **On the default socket this stops every agent** (for cleaning up an isolated setup) |
 | `pekoe tapi [status\|reset [--yes]]` | tapi chat's state / end it and forget its conversation (the ledger and the inbox stay) |
 | `pekoe tip [<id>] [--list] [--doc PATH]` | Show one pekoe feature ([Tips](#tips)) |
+| `pekoe style [<slot>] [--repo R]` | The style you wrote for the agents (`style.md` / `repos/<repo-id>.md`), by slot with where each came from ([Style](docs/config.en.md#style-stylemd)) |
 | `pekoe config edit\|check\|show\|path` | Open `config.toml` in `$EDITOR` and check it when it closes / check it / print the settings in use with defaults / print where it is |
 | `pekoe voice [on\|off\|mute [--for 30m]\|unmute\|stop\|backends\|log [-n 50]]` | tapi speaks state changes aloud (macOS only; [docs/voice.md](docs/voice.md)). With no subcommand: its state |
 | `pekoe voice mode <slug> read\|narrate\|mute\|auto` | How one session speaks (`auto`: back to the default) |

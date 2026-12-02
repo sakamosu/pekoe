@@ -143,6 +143,8 @@ func main() {
 		err = cmdTapi(args)
 	case "tip", "tips":
 		err = cmdTip(args)
+	case "style":
+		err = cmdStyle(args)
 	case "config":
 		err = cmdConfig(args)
 	case "voice":
@@ -257,6 +259,9 @@ func usage() {
                                the conversation
   pekoe tip [<id>] [--list] [--doc PATH]
                                a tip about pekoe, one not shown yet ([tips])
+  pekoe style [<slot>] [--repo R]
+                               the style the agents follow: style.md and
+                               repos/<repo-id>.md in the config directory, by slot
   pekoe voice [on|off]          tapi says state changes aloud (macOS; [voice]): its state,
                                or turn it on / off in config.toml
   pekoe voice mute [--for 30m] | unmute | stop | test "<sentence>" | backends | log [-n 50]

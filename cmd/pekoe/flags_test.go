@@ -139,6 +139,8 @@ func dispatch(args ...string) error {
 		return cmdReview(rest)
 	case "tip":
 		return cmdTip(rest)
+	case "style":
+		return cmdStyle(rest)
 	case "gui":
 		return cmdGUI(rest)
 	case "voice":
@@ -189,6 +191,7 @@ func TestHelpDoesNothing(t *testing.T) {
 		{"gui", "--help"},
 		{"gui", "--stop", "-h"},
 		{"tip", "--help"},
+		{"style", "--help"},
 		{"voice", "--help"},
 		{"voice", "on", "--help"},
 		{"voice", "off", "-h"},
@@ -313,7 +316,7 @@ func TestSplitGlobal(t *testing.T) {
 
 // Every subcommand main dispatches has a declared spec.
 func TestEverySubcommandHasSpec(t *testing.T) {
-	for _, name := range []string{"init", "new", "open", "adopt", "ls", "issues", "conflicts", "cleanup", "send", "event", "review", "land", "rm", "dev", "undo", "answer", "attach", "hooks", "ext", "web", "gui", "mcp", "daemon", "daemon start", "daemon stop", "daemon restart", "daemon status", "daemon run", "tapi", "tapi reset", "tip", "skills", "report", "reports", "wait", "ask-human", "inbox", "inbox answer", "inbox withdraw", "inbox dismiss", "ledger", "ledger done", "ledger drop", "ledger close", "ledger link", "ledger keep", "ledger reopen", "ledger rm", "stats", "repo", "repo forget", "config", "config edit", "config check", "config show", "config path", "voice", "voice status", "voice on", "voice off", "voice mute", "voice unmute", "voice stop", "voice test", "voice backends", "voice log", "voice-backend-say"} {
+	for _, name := range []string{"init", "new", "open", "adopt", "ls", "issues", "conflicts", "cleanup", "send", "event", "review", "land", "rm", "dev", "undo", "answer", "attach", "hooks", "ext", "web", "gui", "mcp", "daemon", "daemon start", "daemon stop", "daemon restart", "daemon status", "daemon run", "tapi", "tapi reset", "tip", "style", "skills", "report", "reports", "wait", "ask-human", "inbox", "inbox answer", "inbox withdraw", "inbox dismiss", "ledger", "ledger done", "ledger drop", "ledger close", "ledger link", "ledger keep", "ledger reopen", "ledger rm", "stats", "repo", "repo forget", "config", "config edit", "config check", "config show", "config path", "voice", "voice status", "voice on", "voice off", "voice mute", "voice unmute", "voice stop", "voice test", "voice backends", "voice log", "voice-backend-say"} {
 		if _, ok := specs[name]; !ok {
 			t.Errorf("no spec for %q", name)
 		}

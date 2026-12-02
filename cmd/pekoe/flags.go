@@ -209,7 +209,8 @@ var specs = map[string]spec{
 	"config show":  {use: "pekoe config show [--json]   the settings in use, defaults filled in (secrets hidden)"},
 	"config path":  {use: "pekoe config path [--json]   where config.toml is"},
 
-	"tip": {use: "pekoe tip [<id>] [--list] [--doc PATH] [--json]   a tip about pekoe (the next one not shown yet)", bools: []string{"list"}, vals: []string{"doc"}},
+	"style": {use: "pekoe style [<slot>] [--repo R] [--json]   the person's style for the agents: ~/.config/pekoe/style.md and repos/<repo-id>.md layered over the defaults, by slot, with where each came from", vals: []string{"repo"}},
+	"tip":   {use: "pekoe tip [<id>] [--list] [--doc PATH] [--json]   a tip about pekoe (the next one not shown yet)", bools: []string{"list"}, vals: []string{"doc"}},
 
 	"voice":             {use: "pekoe voice [on|off|mute|unmute|stop|test|backends|log|mode] [--json]   tapi says state changes aloud (macOS): whether it is on, the backend, mute, the queue"},
 	"voice status":      {use: "pekoe voice [status] [--json]   whether voice is on, the backend, mute (till when), the focused session, the sessions' own modes, the queue, what is being said"},

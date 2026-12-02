@@ -1,0 +1,28 @@
+# The style slots: what a person may set in ~/.config/pekoe/style.md and
+# ~/.config/pekoe/repos/<repo-id>.md under "## <name>" (internal/style,
+# docs/config.md). The list is pekoe's: a heading with any other name is
+# ignored (pekoe config check warns). A name, once given, stays: people's
+# files use it.
+#
+# description: one line, English (UI text). default: what `pekoe style`
+# gives when neither file sets the slot; may be empty.
+
+[[slot]]
+name = "pr-body"
+description = "how to write a pull request's title and body"
+default = ""
+
+[[slot]]
+name = "ci"
+description = "whether and how to add or change CI"
+default = ""
+
+[[slot]]
+name = "measure"
+description = "how to measure and report performance"
+default = ""
+
+[[slot]]
+name = "notes"
+description = "anything else the agents should follow"
+default = ""

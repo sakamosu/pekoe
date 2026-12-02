@@ -790,6 +790,7 @@ func (d *Daemon) registerHandlers() {
 		"ledger.link":    bindAs(d.hLedgerLink),
 		"ledger.keep":    bindAs(d.hLedgerKeep),
 		"voice.focus":    bindAs(d.voice.hFocus),
+		"style.get":      bindAs(d.hStyleGet),
 	}
 	for k, h := range d.callerHandlers {
 		h := h

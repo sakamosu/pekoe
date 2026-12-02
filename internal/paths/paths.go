@@ -189,6 +189,16 @@ func RepoConfig(repoID string) string {
 	return filepath.Join(ReposConfigDir(), repoID+".toml")
 }
 
+// StyleFile is ~/.config/pekoe/style.md: the person's style for every
+// repository (internal/style).
+func StyleFile() string { return filepath.Join(ConfigDir(), "style.md") }
+
+// RepoStyle is ~/.config/pekoe/repos/<repo-id>.md: one repository's style,
+// next to its repos/<repo-id>.toml.
+func RepoStyle(repoID string) string {
+	return filepath.Join(ReposConfigDir(), repoID+".md")
+}
+
 // PicksDir is ~/.local/share/pekoe/<repo-id>/picks.
 func PicksDir(repoID string) string {
 	return filepath.Join(DataDir(), repoID, "picks")

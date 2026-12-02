@@ -238,3 +238,27 @@ func TestConfigCheckRepos(t *testing.T) {
 		t.Fatalf("bad repo: %v %s", err, s)
 	}
 }
+
+// pekoe config check reads style.md and repos/*.md: unknown slots, a slot
+// twice, text outside any slot.
+func TestConfigCheckStyle(t *testing.T) {
+	t.Setenv("PEKOE_HOME", t.TempDir())
+	path := filepath.Join(t.TempDir(), "config.toml")
+	dir := paths.ReposConfigDir()
+	os.MkdirAll(dir, 0o700)
+	var out bytes.Buffer
+	if err := checkConfig(path, &out); err != nil || strings.Contains(out.String(), ".md") {
+		t.Fatalf("no style files: %v %s", err, out.String())
+	}
+	os.WriteFile(paths.StyleFile(), []byte("## pr-body\nok\n"), 0o600)
+	bad := paths.RepoStyle("github.com_me_app")
+	os.WriteFile(bad, []byte("intro\n## ci\nx\n## sytle\ny\n## ci\nz\n"), 0o600)
+	out.Reset()
+	err := checkConfig(path, &out)
+	s := out.String()
+	if err == nil || !strings.Contains(s, "ok: "+paths.StyleFile()) || !strings.Contains(s, bad+" has 3 problems") ||
+		!strings.Contains(s, "line 1: text outside any slot") || !strings.Contains(s, `line 4: unknown slot "sytle"`) ||
+		!strings.Contains(s, `line 6: slot "ci" again (first at line 2)`) {
+		t.Fatalf("bad style: %v %s", err, s)
+	}
+}
