@@ -111,28 +111,16 @@ func (m *model) curRepoDir() string {
 }
 
 // pickHome runs once, when both the sessions and the repositories are in:
-// pekoe starts on the repository it was started in — its first session, or
-// the repository itself when it has none (so n does not go elsewhere).
+// pekoe starts on the tapi row (people mostly begin by asking tapi). The
+// repository pekoe was started in stays the current one there: with no
+// session selected and nothing chosen, curRepo falls back to homeRepo, so
+// n / Issues / Worktrees act on it until the selection moves to a session.
 func (m *model) pickHome() {
 	if m.homePicked || !m.sessionsIn || !m.reposLoaded {
 		return
 	}
 	m.homePicked = true
-	home := m.homeRepo()
-	if home == nil {
-		return
-	}
-	if r := m.sessionRepo(m.current()); r != nil && r.ID == home.ID {
-		return
-	}
-	for i, s := range m.visible() {
-		if s.RepoID == home.ID && s.State != state.Landed {
-			m.sel = i
-			return
-		}
-	}
-	h := *home
-	m.chosen = &h
+	m.sel = tapiSel
 }
 
 // repoSync reloads what belongs to the current repository when it changes,
