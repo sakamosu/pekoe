@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"pekoe/internal/ambiguous"
@@ -23,7 +24,9 @@ const tuiReconnectWait = 20 * time.Second
 func runTUI() error {
 	setupAmbiguous()
 	cl := connect()
-	if !hooks.Installed() {
+	if st := hooks.State(); len(st.Broken) > 0 {
+		fmt.Fprintf(os.Stderr, "hint: Claude Code hooks are broken (%s is missing); run `pekoe hooks install` so pekoe can see agent states.\n", strings.Join(st.Broken, ", "))
+	} else if !st.OK() {
 		fmt.Fprintln(os.Stderr, "hint: Claude Code hooks are not installed; run `pekoe hooks install` so pekoe can see agent states.")
 	}
 	return tuiLoop(os.Stderr,

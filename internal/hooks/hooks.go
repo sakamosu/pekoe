@@ -46,11 +46,17 @@ func isOurs(h map[string]any) bool {
 // ourEvent reads a command written by Command(): `<bin> event <ev>`, where
 // bin (possibly shq-quoted) is named pekoe. It returns the event.
 func ourEvent(c string) (string, bool) {
+	_, ev, ok := ourHook(c)
+	return ev, ok
+}
+
+// ourHook is ourEvent with the binary the command names.
+func ourHook(c string) (bin, ev string, ok bool) {
 	w := shWords(c)
 	if len(w) != 3 || filepath.Base(w[0]) != "pekoe" || w[1] != "event" {
-		return "", false
+		return "", "", false
 	}
-	return w[2], true
+	return w[0], w[2], true
 }
 
 // shWords splits c on blanks, undoing shq's single quotes and backslash
@@ -226,11 +232,25 @@ func writeNew(path string, b []byte) error {
 	return f.Close()
 }
 
-// Installed reports whether every pekoe hook is present.
-func Installed() bool {
+// Status is what State finds in the settings.
+type Status struct {
+	// Missing are the events without a pekoe hook.
+	Missing []string
+	// Broken are the pekoe binaries the hooks name that are not there
+	// (or cannot be run): an upgrade removed the directory they were in.
+	Broken []string
+}
+
+// OK reports whether every pekoe hook is present and runs.
+func (s Status) OK() bool { return len(s.Missing) == 0 && len(s.Broken) == 0 }
+
+// State reads the settings for pekoe's hooks.
+func State() Status {
+	var st Status
 	b, err := os.ReadFile(SettingsPath())
 	if err != nil {
-		return false
+		st.Missing = append([]string(nil), Events...)
+		return st
 	}
 	var root struct {
 		Hooks map[string][]struct {
@@ -238,21 +258,35 @@ func Installed() bool {
 		} `json:"hooks"`
 	}
 	if json.Unmarshal(b, &root) != nil {
-		return false
+		st.Missing = append([]string(nil), Events...)
+		return st
 	}
+	seen := map[string]bool{}
 	for _, ev := range Events {
 		found := false
 		for _, g := range root.Hooks[ev] {
 			for _, h := range g.Hooks {
 				c, _ := h["command"].(string)
-				if got, ok := ourEvent(c); ok && got == ev {
-					found = true
+				bin, got, ok := ourHook(c)
+				if !ok || got != ev {
+					continue
+				}
+				found = true
+				if !seen[bin] {
+					seen[bin] = true
+					if !runnable(bin) {
+						st.Broken = append(st.Broken, bin)
+					}
 				}
 			}
 		}
 		if !found {
-			return false
+			st.Missing = append(st.Missing, ev)
 		}
 	}
-	return true
+	return st
 }
+
+// Installed reports whether every pekoe hook is present and the binary it
+// names is there.
+func Installed() bool { return State().OK() }

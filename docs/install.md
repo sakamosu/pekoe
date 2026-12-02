@@ -16,6 +16,12 @@ make install-launchd    # 任意: ログイン時に pekoed を起動
 
 hooks は `SessionStart` `UserPromptSubmit` `Notification` `Stop` `PreToolUse` `PostToolUse` `SessionEnd` で `pekoe event` を呼ぶだけです。プロジェクト側の `.claude/` には触れません。`pekoe hooks status` で確認でき、`pekoe hooks uninstall` で pekoe の分だけ外せます。
 
+### hooks が壊れたとき
+
+hooks には pekoe の絶対パスを書きます。PATH 上のリンク(Homebrew なら `$(brew --prefix)/bin/pekoe`)から起動していればそのリンクを書くので、更新しても変わりません。版の入ったディレクトリ(`Caskroom/pekoe/<ver>/` など)しか見つからないときは、そのパスを書き、インストール時に警告します。
+
+書いたパスが無くなると(以前の `pekoe hooks install` は Caskroom の実体のパスを書いていたので、`brew upgrade` の後など)、hooks はすべて失敗し、pekoe はエージェントの状態や依頼を受け取れません。`pekoe hooks status` は `installed but broken: <パス> is missing` と出し、TUI も起動時に知らせます。`pekoe hooks install` をもう一度実行すれば、今のパスに置き換わります(古いパスの hooks は残りません)。
+
 ### Homebrew で
 
 v0.4.0 以降、macOS と Linux(arm64 / amd64)では、tap [sakamosu/homebrew-tap](https://github.com/sakamosu/homebrew-tap) から既定のビルド(Web UI なし)をインストールできます。tmux と git も依存としてインストールされます:

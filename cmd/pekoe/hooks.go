@@ -5,7 +5,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"pekoe/internal/hooks"
@@ -20,19 +19,18 @@ func cmdHooks(args []string) error {
 	if len(pos) > 0 {
 		sub = pos[0]
 	}
-	bin, _ := os.Executable()
-	if b, err := filepath.EvalSymlinks(bin); err == nil {
-		bin = b
-	}
 	switch sub {
 	case "status":
-		if hooks.Installed() {
-			fmt.Println("installed in", hooks.SettingsPath())
-		} else {
-			fmt.Println("not installed · run `pekoe hooks install`")
-		}
+		fmt.Println(hooksStatusLine(hooks.State()))
 		return nil
 	case "install", "uninstall":
+		bin, stable := hooks.Executable()
+		if bin == "" {
+			return fmt.Errorf("cannot find pekoe's own executable")
+		}
+		if !stable && sub == "install" {
+			fmt.Fprintf(os.Stderr, "warning: the hooks will run %s, which an upgrade may remove; put a link to pekoe on PATH outside a versioned directory, or run `pekoe hooks install` again after upgrading\n", bin)
+		}
 		path, before, after, changed, err := hooks.Plan(bin, sub == "uninstall")
 		if err != nil {
 			return err
@@ -56,4 +54,17 @@ func cmdHooks(args []string) error {
 		return nil
 	}
 	return fmt.Errorf("usage: pekoe hooks install|uninstall|status")
+}
+
+// hooksStatusLine is `pekoe hooks status`'s answer.
+func hooksStatusLine(st hooks.Status) string {
+	switch {
+	case len(st.Broken) > 0:
+		return fmt.Sprintf("installed but broken: %s is missing · run `pekoe hooks install`", strings.Join(st.Broken, ", "))
+	case len(st.Missing) == len(hooks.Events):
+		return "not installed · run `pekoe hooks install`"
+	case len(st.Missing) > 0:
+		return fmt.Sprintf("partly installed (missing %s) · run `pekoe hooks install`", strings.Join(st.Missing, ", "))
+	}
+	return "installed in " + hooks.SettingsPath()
 }

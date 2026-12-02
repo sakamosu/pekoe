@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"pekoe/internal/config"
+	"pekoe/internal/hooks"
 	"pekoe/internal/state"
 )
 
@@ -167,5 +168,24 @@ func TestAgentStartGetsReadHook(t *testing.T) {
 	call[any](t, d, "session.restart", map[string]any{"slug": s.Slug})
 	if cmd := agentCommand(t, fe, s.Slug); strings.Contains(cmd, "--settings") {
 		t.Fatalf("no sandbox, no read, still settings: %s", cmd)
+	}
+}
+
+// The MessageDisplay hook names the same pekoe as `pekoe hooks install`
+// (hooks.Executable: the link on PATH, not the versioned path an upgrade
+// removes).
+func TestReadHookNamesHookExecutable(t *testing.T) {
+	want, _ := hooks.Executable()
+	if want == "" {
+		t.Skip("no executable")
+	}
+	if got := selfExe(); got != want {
+		t.Fatalf("selfExe() = %s, want hooks.Executable() %s", got, want)
+	}
+	d, _, _ := setup(t)
+	d.Global.Voice = config.Voice{Enable: true}
+	h := d.readHooks()["MessageDisplay"]
+	if len(h) != 1 || len(h[0].Hooks) != 1 || h[0].Hooks[0].Command != hooks.Command(want, "MessageDisplay") {
+		t.Fatalf("MessageDisplay hook = %+v, want %s", h, hooks.Command(want, "MessageDisplay"))
 	}
 }

@@ -594,6 +594,13 @@ keys = ["pekoe update", "--check"]
 docs = ["docs/install.md#更新"]
 
 [[tip]]
+id = "hooks-broken"
+short = "pekoe hooks status は壊れた hooks も教える"
+detail = "hooks が書いた pekoe のパスが無くなると(古い版のディレクトリを消したなど)installed but broken と出し、TUI も起動時に知らせる。pekoe hooks install で今のパスに置き換わる(重複しない)。"
+keys = ["pekoe hooks"]
+docs = ["docs/install.md#hooks-が壊れたとき"]
+
+[[tip]]
 id = "update-provenance"
 short = "pekoe update は v0.4.0 以降の来歴(attestation)を確かめる"
 detail = "v0.4.0 以降は、来歴が無い・gh attestation verify が通らないと何も入れ替えずに止まる(gh が無い・未ログインなら警告だけ)。リリースを自分で確かめて続けるなら --allow-unverified。"
