@@ -833,7 +833,7 @@ docs = ["docs/config.md#issue-監視モード", "docs/orchestration.md#issue-監
 
 [[tip]]
 id = "style-slots"
-short = "PR の書き方などの流儀を style.md に書いておく"
+short = "PR の書き方などのスタイルを style.md に書いておく"
 detail = "~/.config/pekoe/style.md(全体)と repos/<repo-id>.md(そのリポジトリ)に ## pr-body などの枠で書く。pekoe style で重ねた結果を見られ、エージェントからも読める。同じ枠はリポジトリの文が勝つ。"
 keys = ["pekoe style"]
-docs = ["docs/config.md#流儀stylemd"]
+docs = ["docs/config.md#スタイルstylemd"]

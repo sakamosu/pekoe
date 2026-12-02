@@ -219,7 +219,7 @@ pekoe                                                 # TUI
 | `pekoe daemon stop --kill-agents [--yes]` | tmux サーバーも止めます。**既定のソケットに使うと、すべてのエージェントが止まります**(隔離環境の片付け用) |
 | `pekoe tapi [status\|reset [--yes]]` | tapi chat の状態 / 終了して会話を忘れさせます(依頼と受信箱は残ります) |
 | `pekoe tip [<id>] [--list] [--doc PATH]` | pekoe の機能を 1 つ紹介します([TIPS](#tips)) |
-| `pekoe style [<枠>] [--repo R]` | エージェントに守らせる流儀(`style.md` / `repos/<repo-id>.md`)を、枠ごとに出どころ付きで表示します([流儀](docs/config.md#流儀stylemd)) |
+| `pekoe style [<枠>] [--repo R]` | エージェントに守らせるスタイル(`style.md` / `repos/<repo-id>.md`)を、枠ごとに出どころ付きで表示します([スタイル](docs/config.md#スタイルstylemd)) |
 | `pekoe config edit\|check\|show\|path` | `config.toml` を `$EDITOR` で開いて閉じたら検査する / 検査する / 既定値込みで表示する / 場所を表示する |
 | `pekoe voice [on\|off\|mute [--for 30m]\|unmute\|stop\|backends\|log [-n 50]]` | 状態が変わったら tapi が喋ります(macOS だけ。[docs/voice.md](docs/voice.md))。サブコマンドなしは状態です |
 | `pekoe voice mode <slug> read\|narrate\|mute\|auto` | 1 つのセッションの喋り方を決めます(`auto` で既定に戻す) |
