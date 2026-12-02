@@ -127,6 +127,8 @@ pekoe hooks install
 brew upgrade pekoe      # 更新(pekoe update は Homebrew で入れたものを断る)。そのあと pekoe daemon restart
 ```
 
+更新の後に `pekoe hooks status` が `installed but broken` と出たら、`pekoe hooks install` をもう一度実行します([詳しく](docs/install.md#hooks-が壊れたとき))。
+
 Web UI が要るなら、リリースの `_web` のアーカイブか `make install WEB=1` を使います。cask の中身・quarantine 属性・launchd は [docs/install.md](docs/install.md#homebrew-で) にあります。
 
 ### リリースから(ビルド済みバイナリ)

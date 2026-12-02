@@ -14,8 +14,9 @@ func TestPlanKeepsOtherHooksAndIsIdempotent(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", dir)
 	orig := `{"model":"opus","hooks":{"Stop":[{"hooks":[{"type":"command","command":"say done"}]}]}}`
 	os.WriteFile(filepath.Join(dir, "settings.json"), []byte(orig), 0o600)
+	bin := fakeBin(t, filepath.Join(t.TempDir(), "bin", "pekoe"))
 
-	path, before, after, changed, err := Plan("/usr/local/bin/pekoe", false)
+	path, before, after, changed, err := Plan(bin, false)
 	if err != nil || !changed {
 		t.Fatalf("plan: %v changed=%v", err, changed)
 	}
@@ -35,11 +36,11 @@ func TestPlanKeepsOtherHooksAndIsIdempotent(t *testing.T) {
 		t.Fatal("user's own Stop hook lost")
 	}
 	// second install changes nothing
-	if _, _, _, changed, _ := Plan("/usr/local/bin/pekoe", false); changed {
+	if _, _, _, changed, _ := Plan(bin, false); changed {
 		t.Fatal("install is not idempotent")
 	}
 	// uninstall removes only ours
-	path, before, after, _, _ = Plan("/usr/local/bin/pekoe", true)
+	path, before, after, _, _ = Plan(bin, true)
 	Apply(path, before, after)
 	b, _ = os.ReadFile(path)
 	if strings.Contains(string(b), "pekoe event") || !strings.Contains(string(b), "say done") {
@@ -89,7 +90,7 @@ func TestApplyKeepsSymlink(t *testing.T) {
 func TestQuotedBinaryPath(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", dir)
-	bin := "/Users/me/My Tools/bin/pekoe"
+	bin := fakeBin(t, filepath.Join(t.TempDir(), "My Tools", "bin", "pekoe"))
 	for i := 0; i < 2; i++ {
 		path, before, after, _, err := Plan(bin, false)
 		if err != nil {

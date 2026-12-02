@@ -16,6 +16,12 @@ make install-launchd    # optional: start pekoed at login
 
 The hooks only call `pekoe event` on `SessionStart` `UserPromptSubmit` `Notification` `Stop` `PreToolUse` `PostToolUse` `SessionEnd`. The project's own `.claude/` is never touched. Check with `pekoe hooks status`; remove only pekoe's hooks with `pekoe hooks uninstall`.
 
+### When the hooks break
+
+The hooks name pekoe by its absolute path. Started through a link on PATH (`$(brew --prefix)/bin/pekoe` for Homebrew), they name that link, which stays across updates. When only a versioned directory (`Caskroom/pekoe/<ver>/` and the like) is found, they name that path, and install warns about it.
+
+When the named path is gone (earlier versions of `pekoe hooks install` wrote the Caskroom path, so after `brew upgrade`, for one), every hook fails and pekoe no longer hears about the agents' states and prompts. `pekoe hooks status` says `installed but broken: <path> is missing`, and the TUI tells you at start. Run `pekoe hooks install` again to replace them with the current path (the old ones are not left behind).
+
 ### With Homebrew
 
 From v0.4.0 on, macOS and Linux (arm64 / amd64) can install the default build (no Web UI) from the tap [sakamosu/homebrew-tap](https://github.com/sakamosu/homebrew-tap). tmux and git come along as dependencies:

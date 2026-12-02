@@ -41,7 +41,6 @@ var NoTip = map[string]string{
 	// subcommands
 	"pekoe ls":                "基本の一覧。README の最初に出てくる",
 	"pekoe attach":            "デバッグ用(tmux の窓に直接 attach)",
-	"pekoe hooks":             "インストール時に一度だけ使う",
 	"pekoe event":             "hooks から呼ばれる内部用",
 	"pekoe daemon":            "デーモンの操作。ふだんは TUI が起動する",
 	"pekoe tip":               "TIPS 自身。tapi chat が使う",

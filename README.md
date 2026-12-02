@@ -127,6 +127,8 @@ pekoe hooks install
 brew upgrade pekoe      # to update (pekoe update refuses a Homebrew install), then pekoe daemon restart
 ```
 
+If `pekoe hooks status` says `installed but broken` after an upgrade, run `pekoe hooks install` again ([details](docs/install.en.md#when-the-hooks-break)).
+
 For the Web UI, use a release's `_web` archive or `make install WEB=1`. What the cask installs, the quarantine attribute and launchd are in [docs/install.en.md](docs/install.en.md#with-homebrew).
 
 ### From a release (prebuilt binaries)

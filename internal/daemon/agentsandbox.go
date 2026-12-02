@@ -31,7 +31,6 @@ import (
 	"pekoe/internal/hooks"
 	"pekoe/internal/paths"
 	"pekoe/internal/sandbox"
-	"pekoe/internal/voice/backend"
 )
 
 type claudeSettings struct {
@@ -75,8 +74,14 @@ type claudeHook struct {
 // screen until it returns (docs/voice.md 3.1, 3.2).
 const readHookTimeout = 2
 
-// selfExe is pekoe's own executable, the one the hooks name (tests swap it).
-var selfExe = backend.SelfExecutable
+// selfExe is pekoe's own executable, the one the hooks name (tests swap
+// it): the same path `pekoe hooks install` writes, one an upgrade keeps.
+var selfExe = hookExecutable
+
+func hookExecutable() string {
+	exe, _ := hooks.Executable()
+	return exe
+}
 
 // readHooks are the hooks pekoe adds to a Claude Code agent's settings for
 // voice's read (docs/voice.md 3.1): MessageDisplay, when [voice] is on and
