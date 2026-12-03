@@ -256,7 +256,7 @@ func TestConcurrentPromptsGetOwnNumbers(t *testing.T) {
 		wg.Add(1)
 		go func(p string) {
 			defer wg.Done()
-			d.snapshotPrompt("main", p)
+			d.snapshotPrompt("main", p, time.Now())
 		}(p)
 	}
 	wg.Wait()

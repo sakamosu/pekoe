@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -76,6 +77,74 @@ func TestLateStopKeepsNextTurn(t *testing.T) {
 				t.Fatalf("the turn's own Stop: %s %q, want done", s.State, s.LastMessage)
 			}
 		})
+	}
+}
+
+// The prompt's snapshot (git add -A) can take minutes in a big worktree,
+// and the hook gives up waiting after 8 s, so the turn may end (Stop)
+// while its UserPromptSubmit is still being handled. The prompt's state
+// (running, PromptAt) is written when the hook comes, before the snapshot:
+// written after it, it overwrote the turn's done with running, and no
+// Stop came to end it. The snapshot is held up here by holding its lock,
+// as an earlier prompt's slow snapshot would.
+func TestSlowPromptSnapshotKeepsTurnsStop(t *testing.T) {
+	d, _, repo := setup(t)
+	call[state.Session](t, d, "session.open", map[string]any{"path": repo, "resume": "new"})
+	event(t, d, "SessionStart", "main", map[string]any{"session_id": "abc", "cwd": repo})
+	mu, _ := d.promptLocks.LoadOrStore("main", &sync.Mutex{})
+	mu.(*sync.Mutex).Lock()
+	locked := true
+	defer func() {
+		if locked {
+			mu.(*sync.Mutex).Unlock()
+		}
+	}()
+	came := time.Now()
+	payload, _ := json.Marshal(map[string]any{"session_id": "abc", "prompt": "slow"})
+	handled := make(chan struct{})
+	go func() {
+		defer close(handled)
+		d.hEvent(eventP{Hook: "UserPromptSubmit", Session: "main", Payload: payload})
+	}()
+	for end := time.Now().Add(2 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if s, _ := d.snapshot("main"); s.State == state.Running {
+			break
+		}
+		if time.Now().After(end) {
+			s, _ := d.snapshot("main")
+			t.Errorf("the prompt waits for the snapshot before it is running: state = %s", s.State)
+			break
+		}
+	}
+	stop(t, d, "main", map[string]any{"session_id": "abc", "last_assistant_message": "answered"})
+	time.Sleep(20 * time.Millisecond)
+	snapped := time.Now()
+	mu.(*sync.Mutex).Unlock()
+	locked = false
+	select {
+	case <-handled:
+	case <-time.After(30 * time.Second):
+		t.Fatal("UserPromptSubmit is still being handled")
+	}
+	s, _ := d.snapshot("main")
+	if s.State != state.Done {
+		t.Fatalf("the turn's Stop came: state = %s, want done (the slow prompt overwrote it)", s.State)
+	}
+	if s.PromptAt.Before(came) || !s.PromptAt.Before(snapped) {
+		t.Errorf("PromptAt = %s, want when the hook came (%s), not after the snapshot (%s)", s.PromptAt, came, snapped)
+	}
+	if s.Prompts != 1 {
+		t.Errorf("Prompts = %d, want 1 (the snapshot still numbers it)", s.Prompts)
+	}
+	ps, _ := d.DB.Prompts("main")
+	var at time.Time
+	for _, p := range ps {
+		if p.N == 1 {
+			at = p.At
+		}
+	}
+	if at.Before(came) || !at.Before(snapped) {
+		t.Errorf("prompt #1 at %s, want when the hook came (%s), not after the snapshot (%s)", at, came, snapped)
 	}
 }
 

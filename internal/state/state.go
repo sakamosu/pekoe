@@ -521,7 +521,13 @@ type Prompt struct {
 }
 
 func (d *DB) AddPrompt(slug string, n int, text, ref string) error {
-	_, err := d.db.Exec(`INSERT OR REPLACE INTO prompts(slug,n,text,ref,at) VALUES(?,?,?,?,?)`, slug, n, text, ref, now())
+	return d.AddPromptAt(slug, n, text, ref, time.Now())
+}
+
+// AddPromptAt is AddPrompt for a prompt that came at at: its snapshot may
+// be stored minutes later (git add -A in a big worktree).
+func (d *DB) AddPromptAt(slug string, n int, text, ref string, at time.Time) error {
+	_, err := d.db.Exec(`INSERT OR REPLACE INTO prompts(slug,n,text,ref,at) VALUES(?,?,?,?,?)`, slug, n, text, ref, at.UTC().Format(time.RFC3339Nano))
 	return err
 }
 
