@@ -365,8 +365,12 @@ func (d *Daemon) hEvent(p eventP) (any, error) {
 			}
 		})
 	case "UserPromptSubmit":
+		// The state first, then the snapshot: git add -A may take minutes
+		// in a big worktree (and waits for the prompts before this one),
+		// while the hook gives up after 8 s and the turn goes on. Written
+		// after it, running would land after the turn's Stop and stay.
+		at := time.Now()
 		d.changes.notePrompt(slug)
-		d.snapshotPrompt(slug, hp.Prompt)
 		reviewed := d.latestReview(slug) != nil
 		d.update(slug, func(s *state.Session) {
 			if hp.SessionID != "" {
@@ -376,12 +380,13 @@ func (d *Daemon) hEvent(p eventP) (any, error) {
 				s.State = state.Running
 			}
 			s.WaitKind, s.PendingTool = "", nil
-			s.PromptAt, s.PromptPRHead = time.Now(), ""
+			s.PromptAt, s.PromptPRHead = at, ""
 			s.PromptPast = s.PR > 0 || s.Landing || reviewed
 			if ps := s.PRStatus; ps != nil && s.PR > 0 {
 				s.PromptPRHead = ps.HeadSHA
 			}
 		})
+		d.snapshotPrompt(slug, hp.Prompt, at)
 	case "PreToolUse":
 		tool := summarizeTool(hp.ToolName, hp.ToolInput)
 		d.update(slug, func(s *state.Session) {
@@ -500,7 +505,8 @@ func classifyNotification(hp hookPayload) string {
 // (and its snapshot ref) under that number. One at a time per session
 // (promptLocks): two UserPromptSubmit handled at once would both read the
 // same count and take the same number, the second overwriting the first.
-func (d *Daemon) snapshotPrompt(slug, prompt string) {
+// at is when the prompt came, which the stored prompt keeps.
+func (d *Daemon) snapshotPrompt(slug, prompt string, at time.Time) {
 	mu, _ := d.promptLocks.LoadOrStore(slug, &sync.Mutex{})
 	mu.(*sync.Mutex).Lock()
 	defer mu.(*sync.Mutex).Unlock()
@@ -519,7 +525,7 @@ func (d *Daemon) snapshotPrompt(slug, prompt string) {
 		log.Printf("update-ref: %v", err)
 		return
 	}
-	_ = d.DB.AddPrompt(slug, n, prompt, ref)
+	_ = d.DB.AddPromptAt(slug, n, prompt, ref, at)
 	d.update(slug, func(x *state.Session) { x.Prompts = n })
 }
 
