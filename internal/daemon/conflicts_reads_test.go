@@ -277,6 +277,10 @@ func TestReadSetDroppedAndCapped(t *testing.T) {
 // stopped by the rebase, stopped by the tests.
 func TestLandLogged(t *testing.T) {
 	d, _, repo := setup(t)
+	// land's rebase (pekoed's git, in this process) replays the commits
+	// and needs a committer; run gives its own git one, as CI has none
+	t.Setenv("GIT_COMMITTER_NAME", "t")
+	t.Setenv("GIT_COMMITTER_EMAIL", "t@t")
 	newSession := func(branch, slug string) state.Session {
 		call[state.Session](t, d, "session.new", map[string]any{"repo": repo, "branch": branch})
 		return waitState(t, d, slug, state.Running, state.Idle)
