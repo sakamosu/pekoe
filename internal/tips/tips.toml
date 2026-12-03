@@ -83,6 +83,20 @@ keys = ["pekoe conflicts", "l"]
 docs = ["docs/commands.md"]
 
 [[tip]]
+id = "conflicts-reads"
+short = "読んだファイルが他所で変わると Changes の下に出る"
+detail = "Read で読んだファイルを別のセッションや動いた base が変えたら、参考として dim の行に出る。pekoe conflicts --reads で一覧。関門にも ⚠ の数にも入らず、順番を決める材料。"
+keys = ["pekoe conflicts", "--reads"]
+docs = ["docs/commands.md"]
+
+[[tip]]
+id = "conflicts-log"
+short = "pekoe conflicts --log で読み・書きの重なりの記録を数える"
+detail = "Write–Read・動いた base・衝突の関係が初めて現れた回数を、種類ごと・ファイルごと(多い順)・日ごとに出す。land が通ったか、rebase の衝突・テストの失敗で止まったかも数える。--days N で期間(既定 14 日)。"
+keys = ["pekoe conflicts", "--log", "--days"]
+docs = ["docs/commands.md"]
+
+[[tip]]
 id = "issues"
 short = "[2] Issues の issue からそのままセッションを作る"
 detail = "2 のサブタブ Issues で f を押すと 自分担当 → 全 open → ラベル指定 と切り替わる。n でその issue から新しいセッションを作る。CLI では pekoe issues。"

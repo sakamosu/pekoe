@@ -637,7 +637,15 @@ func (d *Daemon) hLand(p slugP) (any, error) { return d.land(p, false) }
 // removing origin after a check cannot slip past it.
 func (d *Daemon) hAgentLand(p slugP) (any, error) { return d.land(p, true) }
 
-func (d *Daemon) land(p slugP, agent bool) (any, error) {
+func (d *Daemon) land(p slugP, agent bool) (res any, err error) {
+	// how the land went, once it got as far as the rebase (land_log):
+	// whether it went through, else what stopped it
+	attempted, why := false, state.LandOther
+	defer func() {
+		if attempted {
+			d.logLand(p.Slug, err == nil, why)
+		}
+	}()
 	own, err := d.get(p.Slug)
 	if err != nil {
 		return nil, err
@@ -745,7 +753,9 @@ func (d *Daemon) land(p slugP, agent bool) (any, error) {
 			rebase = []string{"rebase", "--onto", onto, "--end-of-options", drop}
 		}
 	}
+	attempted = true
 	if _, err := gitx.Run(s.Path, rebase...); err != nil {
+		why = state.LandRebase
 		_, _ = gitx.Run(s.Path, "rebase", "--abort")
 		return nil, fmt.Errorf("rebase onto %s failed (aborted): %v", onto, err)
 	}
@@ -773,6 +783,7 @@ func (d *Daemon) land(p slugP, agent bool) (any, error) {
 			return nil, fmt.Errorf("tests could not run ([hooks] test: command not found): %s", t.Summary)
 		}
 		if err != nil {
+			why = state.LandTest
 			return nil, fmt.Errorf("tests failed: %s", t.Summary)
 		}
 		steps = append(steps, "tests passed")
@@ -1130,10 +1141,29 @@ func (d *Daemon) finishLandOf(slug string, merged bool, want *state.Session) err
 		landedPRMerged(x)
 	})
 	if landed != nil && ours {
+		d.mu.Lock()
+		d.dropReadsLocked(slug) // conflicts.go: out of the race
+		d.mu.Unlock()
 		d.recordSession(landed, &mergedAt, false) // stats.go
 		d.moveStackedBases(landed)                // basemerged.go
+		d.refreshBaseAfterLand(landed)            // conflicts.go: the others see the base move
 	}
 	return nil
+}
+
+// logLand records one land's outcome in land_log (`pekoe conflicts --log`).
+func (d *Daemon) logLand(slug string, ok bool, why string) {
+	s, err := d.snapshot(slug)
+	if err != nil || d.DB == nil {
+		return
+	}
+	r := state.LandRecord{RepoID: s.RepoID, Slug: slug, Born: state.Born(s), OK: ok}
+	if !ok {
+		r.Reason = why
+	}
+	if err := d.DB.LogLand(r); err != nil {
+		log.Printf("land log %s: %v", slug, err)
+	}
 }
 
 // readMergedHead reads the merged PR's head from GitHub when s's worktree

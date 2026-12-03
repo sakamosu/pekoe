@@ -708,6 +708,7 @@ func (d *Daemon) registerHandlers() {
 		"changes":               bind(d.hChanges),
 		"changes.diff":          bind(d.hChangesDiff),
 		"conflicts.list":        bind(d.hConflicts),
+		"conflicts.log":         bind(d.hConflictsLog),
 		"cleanup.list":          bind(d.hCleanup),
 		"review.start":          bind(d.hReviewStart),
 		"review.end":            bind(d.hReviewEnd),

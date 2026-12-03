@@ -87,7 +87,11 @@ var agentMethods = map[string]string{
 	// the conflict forecast: the same pairs session.list already shows as
 	// each session's overlaps; git runs in pekoed (read-only: diff and
 	// merge-tree), at most every agentConflictsEvery (hAgentConflicts)
-	"conflicts.list": "the hub agent orders parallel work by the files sessions share (`pekoe conflicts`); the overlaps session.list shows, rescanned at most every 10 s",
+	"conflicts.list": "the hub agent orders parallel work by the files sessions share (`pekoe conflicts`); the overlaps session.list shows, rescanned at most every 10 s; with reads, also what a session read that changed elsewhere (session.list's stale)",
+	// counts of the forecast's relations and of lands over some days, from
+	// state.db (peer_log, land_log): file paths and counts, nothing an
+	// agent wrote beyond the paths conflicts.list shows
+	"conflicts.log": "the hub agent and a person read how often sessions read what changed elsewhere and which files they meet on (`pekoe conflicts --log`); counts and file paths only",
 	// cleanup candidates: what session.list shows, sorted by why a session
 	// may go, plus the number of uncommitted files and unpushed commits
 	// (git status / rev-list in pekoed, read only, at most every 10 s per

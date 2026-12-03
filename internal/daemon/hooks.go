@@ -407,6 +407,9 @@ func (d *Daemon) hEvent(p eventP) (any, error) {
 			go d.refreshDiffstat(slug)
 			d.kickConflicts()
 		}
+		if hp.ToolName == "Read" {
+			d.noteRead(slug, hp.ToolInput) // conflicts.go: what the session read
+		}
 		go d.readTokens(slug, hp.TranscriptPath)
 		go d.noteTranscript(slug, hp.TranscriptPath)
 	case "Notification":
@@ -721,7 +724,20 @@ func (d *Daemon) baseCommit(s *state.Session, since int) (sha, label string) {
 			}
 		}
 	}
-	base := s.Base
+	if _, mb, base, ok := baseRef(s); ok {
+		return mb, base
+	}
+	if h, err := gitx.RevParse(s.Path, "HEAD"); err == nil {
+		return h, "HEAD"
+	}
+	return "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "empty" // empty tree
+}
+
+// baseRef is the ref baseCommit measures s from when no review is asked
+// for: origin/<base>, else the local <base>, the first that has a
+// merge-base with HEAD (mb). base is the base's name.
+func baseRef(s *state.Session) (ref, mb, base string, ok bool) {
+	base = s.Base
 	if base == "" {
 		base = gitx.DefaultBase(s.Path)
 	}
@@ -729,14 +745,11 @@ func (d *Daemon) baseCommit(s *state.Session, since int) (sha, label string) {
 		if s.PRReview && !strings.HasPrefix(b, "origin/") {
 			continue
 		}
-		if mb, err := gitx.MergeBase(s.Path, b, "HEAD"); err == nil && mb != "" {
-			return mb, base
+		if m, err := gitx.MergeBase(s.Path, b, "HEAD"); err == nil && m != "" {
+			return b, m, base, true
 		}
 	}
-	if h, err := gitx.RevParse(s.Path, "HEAD"); err == nil {
-		return h, "HEAD"
-	}
-	return "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "empty" // empty tree
+	return "", "", base, false
 }
 
 func (d *Daemon) refreshDiffstat(slug string) {

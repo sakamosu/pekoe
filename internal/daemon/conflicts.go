@@ -6,8 +6,20 @@ package daemon
 // plus the file its pending Edit/Write is about to change. Pairs whose
 // committed contents overlap are test-merged with git merge-tree, which
 // touches no worktree, index or ref, to tell "auto-merges" from "conflicts".
+//
+// For reference only (Peer Awareness, stage 0), the scan also finds what a
+// session read that changed elsewhere: files it read (the Read tool, seen
+// by PostToolUse) that another open session changes, and files it read or
+// changes that its base changed since it branched (the base moved). These
+// go on Session.Stale and on conflicts.list with reads, never on Overlaps,
+// the ⚠N or merge evidence. Each relation is recorded once in peer_log.
 
 import (
+	"context"
+	"encoding/json"
+	"log"
+	"maps"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -24,10 +36,20 @@ type ConflictPair struct {
 	RepoID        string   `json:"repo_id"`
 	A             string   `json:"a"`
 	B             string   `json:"b"`
-	Status        string   `json:"status"` // overlap (auto-merges) | conflict
-	Files         []string `json:"files"`  // touched by both
+	Status        string   `json:"status"` // overlap (auto-merges) | conflict; with reads also read | base
+	Files         []string `json:"files"`  // touched by both; read: A read, B changes (A does not); base: A read, the base changed (A does not)
 	ConflictFiles []string `json:"conflict_files,omitempty"`
+	// Changed (base only): files A changes that the base changed too
+	Changed []string `json:"changed,omitempty"`
 }
+
+// Status of the relations conflicts.list adds with reads. They have a
+// direction: A is the session that read, B the session that changes the
+// files (read) or the name of A's base (base).
+const (
+	statusRead = "read"
+	statusBase = "base"
+)
 
 type mergeResult struct {
 	clean     bool
@@ -44,7 +66,16 @@ type conflictScan struct {
 	pairs    []ConflictPair
 	scanned  time.Time                  // when pairs was computed (under mu)
 	changed  map[string]map[string]bool // slug -> changed files at the last scan (under Daemon.mu)
+
+	read     map[string]map[string]bool // slug -> files it read (Read tool), relative to its worktree (under Daemon.mu)
+	readFull map[string]bool            // slug -> its read set reached maxReads, said once in the log (under Daemon.mu)
+	rels     []ConflictPair             // read and base relations of the last scan (under mu)
+	moved    map[string][]string        // "<merge-base> <base tip>" -> files the base changed between (under mu)
+	logged   map[string]bool            // relations peer_log has (under mu): no insert again
 }
+
+// maxReads bounds a session's read set: past it, reads are not added.
+const maxReads = 2000
 
 type touchSet struct {
 	s         *state.Session
@@ -52,6 +83,9 @@ type touchSet struct {
 	changed   map[string]bool // vs base, committed + uncommitted
 	committed map[string]bool // base..HEAD
 	pending   string          // PendingTool.Touches
+	read      map[string]bool // files it read (a copy of conflictScan.read)
+	baseName  string          // the base's name, for Peer of a base relation
+	moved     map[string]bool // files the base changed since the session branched (merge-base..base tip)
 }
 
 func (t *touchSet) touches(p string) bool { return t.changed[p] || (t.pending != "" && t.pending == p) }
@@ -70,13 +104,19 @@ func toSet(xs []string) map[string]bool {
 	return m
 }
 
-func (d *Daemon) touchSetOf(s *state.Session) *touchSet {
+func (d *Daemon) touchSetOf(s *state.Session, read map[string]bool) *touchSet {
 	base, _ := d.baseCommit(s, 0)
 	changed, err := gitx.ChangedFiles(s.Path, base)
 	if err != nil {
 		return nil
 	}
-	t := &touchSet{s: s, changed: toSet(changed), committed: map[string]bool{}}
+	t := &touchSet{s: s, changed: toSet(changed), committed: map[string]bool{}, read: read}
+	if ref, mb, name, ok := baseRef(s); ok {
+		t.baseName = name
+		if tip, err := gitx.RevParse(s.Path, ref); err == nil && tip != mb {
+			t.moved = toSet(d.baseMoved(s.Path, mb, tip))
+		}
+	}
 	if head, err := gitx.RevParse(s.Path, "HEAD"); err == nil {
 		t.head = head
 		if names, err := gitx.DiffNames(s.Path, base, head); err == nil {
@@ -108,6 +148,67 @@ func (d *Daemon) merge(dir, a, b string) (mergeResult, bool) {
 	r := mergeResult{clean: clean, conflicts: files}
 	d.cf.merges[key] = r
 	return r, true
+}
+
+// baseMoved lists the files the base changed from mb to tip, cached by the
+// pair of commits: a base that did not move runs no git. Caller holds
+// d.cf.mu.
+func (d *Daemon) baseMoved(dir, mb, tip string) []string {
+	key := mb + " " + tip
+	if fs, ok := d.cf.moved[key]; ok {
+		return fs
+	}
+	fs, err := gitx.DiffNames(dir, mb, tip)
+	if err != nil {
+		return nil
+	}
+	if d.cf.moved == nil || len(d.cf.moved) > 512 {
+		d.cf.moved = map[string][]string{}
+	}
+	d.cf.moved[key] = fs
+	return fs
+}
+
+// readPair is what a read that b changes: the files a read and b changes,
+// leaving out the ones a touches itself (those are an overlap). nil when
+// none.
+func readPair(a, b *touchSet) *ConflictPair {
+	var files []string
+	for p := range a.read {
+		if b.changed[p] && !a.touches(p) {
+			files = append(files, p)
+		}
+	}
+	if len(files) == 0 {
+		return nil
+	}
+	sort.Strings(files)
+	return &ConflictPair{RepoID: a.s.RepoID, A: a.s.Slug, B: b.s.Slug, Status: statusRead, Files: files}
+}
+
+// basePair is what the base changed under a since a branched: files a read
+// (and does not change) and files a changes. nil when none.
+func basePair(a *touchSet) *ConflictPair {
+	if len(a.moved) == 0 {
+		return nil
+	}
+	var read, changed []string
+	for p := range a.read {
+		if a.moved[p] && !a.changed[p] {
+			read = append(read, p)
+		}
+	}
+	for p := range a.changed {
+		if a.moved[p] {
+			changed = append(changed, p)
+		}
+	}
+	if len(read) == 0 && len(changed) == 0 {
+		return nil
+	}
+	sort.Strings(read)
+	sort.Strings(changed)
+	return &ConflictPair{RepoID: a.s.RepoID, A: a.s.Slug, B: a.baseName, Status: statusBase, Files: read, Changed: changed}
 }
 
 func pairOf(a, b *touchSet, d *Daemon) *ConflictPair {
@@ -155,13 +256,15 @@ func (d *Daemon) scanConflicts(repoID string) []ConflictPair {
 func (d *Daemon) scanConflictsLocked(repoID string) []ConflictPair {
 	d.mu.Lock()
 	var open []*state.Session
-	var stale []string // out of the race but still carrying a forecast
+	var out []string // out of the race but still carrying a forecast
+	reads := map[string]map[string]bool{}
 	for _, s := range d.sessions {
 		if forecastable(s) {
 			c := *s
 			open = append(open, &c)
-		} else if len(s.Overlaps) > 0 || (s.PendingTool != nil && len(s.PendingTool.AlsoIn) > 0) {
-			stale = append(stale, s.Slug)
+			reads[s.Slug] = maps.Clone(d.cf.read[s.Slug])
+		} else if len(s.Overlaps) > 0 || len(s.Stale) > 0 || (s.PendingTool != nil && len(s.PendingTool.AlsoIn) > 0) {
+			out = append(out, s.Slug)
 		}
 	}
 	d.mu.Unlock()
@@ -170,12 +273,13 @@ func (d *Daemon) scanConflictsLocked(repoID string) []ConflictPair {
 	sets := map[string]*touchSet{}
 	changed := map[string]map[string]bool{}
 	for _, s := range open {
-		if t := d.touchSetOf(s); t != nil {
+		if t := d.touchSetOf(s, reads[s.Slug]); t != nil {
 			sets[s.Slug] = t
 			changed[s.Slug] = t.changed
 		}
 	}
-	var pairs []ConflictPair
+	var pairs, rels []ConflictPair
+	stale := map[string][]state.StaleRead{}
 	for i, a := range open {
 		for _, b := range open[i+1:] {
 			ta, tb := sets[a.Slug], sets[b.Slug]
@@ -186,9 +290,31 @@ func (d *Daemon) scanConflictsLocked(repoID string) []ConflictPair {
 				pairs = append(pairs, *cp)
 			}
 		}
+		// what a read that changed elsewhere: every other session (both
+		// ways round, unlike the pairs above), then its base
+		ta := sets[a.Slug]
+		if ta == nil {
+			continue
+		}
+		for _, b := range open {
+			tb := sets[b.Slug]
+			if tb == nil || b.Slug == a.Slug || a.RepoID != b.RepoID {
+				continue
+			}
+			if rp := readPair(ta, tb); rp != nil {
+				rels = append(rels, *rp)
+				stale[a.Slug] = append(stale[a.Slug], state.StaleRead{Kind: "session", Peer: b.Slug, Files: rp.Files})
+			}
+		}
+		if bp := basePair(ta); bp != nil {
+			rels = append(rels, *bp)
+			stale[a.Slug] = append(stale[a.Slug], state.StaleRead{Kind: "base", Peer: bp.B, Files: bp.Files, Changed: bp.Changed})
+		}
 	}
 	d.cf.pairs = pairs
+	d.cf.rels = rels
 	d.cf.scanned = time.Now()
+	d.logRelations(open, pairs, rels)
 
 	per := map[string][]state.Overlap{}
 	for _, p := range pairs {
@@ -212,6 +338,7 @@ func (d *Daemon) scanConflictsLocked(repoID string) []ConflictPair {
 	type change struct {
 		slug   string
 		ovs    []state.Overlap
+		stale  []state.StaleRead
 		alsoIn []string
 	}
 	var updates []change
@@ -224,14 +351,16 @@ func (d *Daemon) scanConflictsLocked(repoID string) []ConflictPair {
 		if cur.PendingTool != nil {
 			also = d.alsoChangedLocked(cur, cur.PendingTool.Touches)
 		}
-		if !overlapsEqual(cur.Overlaps, per[s.Slug]) || (cur.PendingTool != nil && !slices.Equal(cur.PendingTool.AlsoIn, also)) {
-			updates = append(updates, change{s.Slug, per[s.Slug], also})
+		if !overlapsEqual(cur.Overlaps, per[s.Slug]) || !staleEqual(cur.Stale, stale[s.Slug]) ||
+			(cur.PendingTool != nil && !slices.Equal(cur.PendingTool.AlsoIn, also)) {
+			updates = append(updates, change{s.Slug, per[s.Slug], stale[s.Slug], also})
 		}
 	}
 	d.mu.Unlock()
 	for _, c := range updates {
 		d.update(c.slug, func(x *state.Session) {
 			x.Overlaps = c.ovs
+			x.Stale = c.stale
 			if x.PendingTool != nil {
 				t := *x.PendingTool // copy: snapshots share the pointer
 				t.AlsoIn = c.alsoIn
@@ -239,9 +368,10 @@ func (d *Daemon) scanConflictsLocked(repoID string) []ConflictPair {
 			}
 		})
 	}
-	for _, slug := range stale {
+	for _, slug := range out {
 		d.update(slug, func(x *state.Session) {
 			x.Overlaps = nil
+			x.Stale = nil
 			if x.PendingTool != nil {
 				t := *x.PendingTool
 				t.AlsoIn = nil
@@ -275,6 +405,174 @@ func overlapsEqual(a, b []state.Overlap) bool {
 		}
 	}
 	return true
+}
+
+func staleEqual(a, b []state.StaleRead) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Kind != b[i].Kind || a[i].Peer != b[i].Peer ||
+			!slices.Equal(a[i].Files, b[i].Files) || !slices.Equal(a[i].Changed, b[i].Changed) {
+			return false
+		}
+	}
+	return true
+}
+
+// logRelations records in peer_log each relation of this scan the first
+// time it shows up: what a session read that another changes or that its
+// base changed, what it changes that its base changed, and the files its
+// committed changes conflict on (once for each side). Caller holds d.cf.mu.
+func (d *Daemon) logRelations(open []*state.Session, pairs, rels []ConflictPair) {
+	if d.DB == nil {
+		return
+	}
+	of := map[string]*state.Session{}
+	for _, s := range open {
+		of[s.Slug] = s
+	}
+	put := func(kind, reader, peer string, files []string) {
+		s := of[reader]
+		if s == nil {
+			return
+		}
+		born := state.Born(s)
+		for _, f := range files {
+			key := strings.Join([]string{reader, born, kind, peer, f}, "\x00")
+			if d.cf.logged[key] {
+				continue
+			}
+			if _, err := d.DB.LogPeer(state.PeerRelation{RepoID: s.RepoID, Kind: kind, Reader: reader, ReaderBorn: born, Peer: peer, File: f}); err != nil {
+				log.Printf("peer log: %v", err)
+				return
+			}
+			if d.cf.logged == nil || len(d.cf.logged) > 20000 {
+				d.cf.logged = map[string]bool{}
+			}
+			d.cf.logged[key] = true
+		}
+	}
+	for _, p := range pairs {
+		if p.Status == "conflict" {
+			put(state.PeerConflict, p.A, p.B, p.ConflictFiles)
+			put(state.PeerConflict, p.B, p.A, p.ConflictFiles)
+		}
+	}
+	for _, r := range rels {
+		switch r.Status {
+		case statusRead:
+			put(state.PeerWriteRead, r.A, r.B, r.Files)
+		case statusBase:
+			put(state.PeerBaseRead, r.A, r.B, r.Files)
+			put(state.PeerBaseWrite, r.A, r.B, r.Changed)
+		}
+	}
+}
+
+// readOf is the file a successful Read read, relative to the worktree
+// root: "" for another tool or a path outside the worktree. The key is
+// tool_input.file_path (Claude Code's hooks reference; path is tried
+// after it, as touches tries notebook_path).
+func readOf(name string, input json.RawMessage, root string) string {
+	if name != "Read" || root == "" {
+		return ""
+	}
+	var m map[string]any
+	_ = json.Unmarshal(input, &m)
+	p := ""
+	for _, k := range []string{"file_path", "path"} {
+		if v, ok := m[k].(string); ok && v != "" {
+			p = v
+			break
+		}
+	}
+	if p == "" || !filepath.IsAbs(p) {
+		return ""
+	}
+	rel, err := filepath.Rel(realpath(root), realpath(p))
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return ""
+	}
+	return filepath.ToSlash(rel)
+}
+
+// noteRead adds the file the session's Read read (PostToolUse) to its read
+// set, up to maxReads files. The path is resolved outside d.mu (realpath
+// reads the file system); under it, only the map.
+func (d *Daemon) noteRead(slug string, input json.RawMessage) {
+	d.mu.Lock()
+	s := d.sessions[slug]
+	root := ""
+	if s != nil {
+		root = s.Path
+	}
+	d.mu.Unlock()
+	rel := readOf("Read", input, root)
+	if rel == "" {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.sessions[slug] != s {
+		return // removed (or replaced) meanwhile
+	}
+	m := d.cf.read[slug]
+	if m[rel] {
+		return
+	}
+	if len(m) >= maxReads {
+		if !d.cf.readFull[slug] {
+			if d.cf.readFull == nil {
+				d.cf.readFull = map[string]bool{}
+			}
+			d.cf.readFull[slug] = true
+			log.Printf("conflicts: %s read %d files; later reads are not counted", slug, maxReads)
+		}
+		return
+	}
+	if m == nil {
+		if d.cf.read == nil {
+			d.cf.read = map[string]map[string]bool{}
+		}
+		m = map[string]bool{}
+		d.cf.read[slug] = m
+	}
+	m[rel] = true
+}
+
+// dropReadsLocked forgets the session's read set (removed or landed).
+// Caller holds d.mu.
+func (d *Daemon) dropReadsLocked(slug string) {
+	delete(d.cf.read, slug)
+	delete(d.cf.readFull, slug)
+}
+
+// refreshBaseAfterLand fetches the base a session just landed into, so the
+// other sessions of the repository see it moved (base relations) before
+// the next pekoe new or land fetches it. In the background; a fetch that
+// fails changes nothing.
+func (d *Daemon) refreshBaseAfterLand(s *state.Session) {
+	if s == nil || s.RepoDir == "" {
+		return
+	}
+	base := s.Base
+	if base == "" {
+		base = gitx.DefaultBase(s.RepoDir)
+	}
+	d.stopping.Add(1) // tests and shutdown wait for it, as for a Stop
+	go func() {
+		defer d.stopping.Add(-1)
+		if _, err := fetchBaseRef(context.Background(), s.RepoDir, base); err != nil {
+			// no origin: land moved the local base itself, which the next
+			// scan sees anyway
+			if err != errNoOrigin {
+				log.Printf("land %s: fetch origin %s: %v", s.Slug, base, err)
+			}
+			return
+		}
+		d.kickConflicts()
+	}()
 }
 
 // alsoChangedLocked names the other open sessions of s's repository whose
@@ -316,10 +614,17 @@ func (d *Daemon) kickConflicts() {
 
 type conflictsP struct {
 	RepoID string `json:"repo_id"`
+	Reads  bool   `json:"reads"` // add the read and base relations (status read | base)
 }
 
 func (d *Daemon) hConflicts(p conflictsP) (any, error) {
-	return d.scanConflicts(p.RepoID), nil
+	d.cf.mu.Lock()
+	defer d.cf.mu.Unlock()
+	ps := d.scanConflictsLocked(p.RepoID)
+	if p.Reads {
+		ps = append(ps, pairsOf(d.cf.rels, p.RepoID)...)
+	}
+	return ps, nil
 }
 
 // agentConflictsEvery: how often a caller without the token may have the
@@ -334,8 +639,34 @@ const agentConflictsEvery = 10 * time.Second
 func (d *Daemon) hAgentConflicts(p conflictsP) (any, error) {
 	d.cf.mu.Lock()
 	defer d.cf.mu.Unlock()
+	var ps []ConflictPair
 	if !d.cf.scanned.IsZero() && time.Since(d.cf.scanned) < agentConflictsEvery {
-		return pairsOf(d.cf.pairs, p.RepoID), nil
+		ps = pairsOf(d.cf.pairs, p.RepoID)
+	} else {
+		ps = d.scanConflictsLocked(p.RepoID)
 	}
-	return d.scanConflictsLocked(p.RepoID), nil
+	if p.Reads {
+		ps = append(ps, pairsOf(d.cf.rels, p.RepoID)...)
+	}
+	return ps, nil
+}
+
+type conflictsLogP struct {
+	RepoID string `json:"repo_id"`
+	Days   int    `json:"days"` // 0: 14
+}
+
+// hConflictsLog is conflicts.log: the relations peer_log recorded and the
+// lands land_log counted over the last days, summed up (counts and file
+// paths only).
+func (d *Daemon) hConflictsLog(p conflictsLogP) (any, error) {
+	days := p.Days
+	if days <= 0 {
+		days = 14
+	}
+	if days > 3660 {
+		days = 3660
+	}
+	since := time.Now().AddDate(0, 0, -days)
+	return d.DB.PeerLog(since, p.RepoID)
 }

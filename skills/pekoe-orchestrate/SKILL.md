@@ -143,6 +143,7 @@ pekoe --json ask-human "gh auth login をお願いします" --kind login
 
 - 共有ファイル(migration・スキーマ・lockfile・生成コード)を触る作業は 1 本ずつ。後のものは `pekoe new … --after <先> --hold` で作る(先のものが landed になるまで起動しない。先を待ってから作り直す必要はない)
 - 同時に動かすか決める前に、触るファイルの重なりを見る: `pekoe --json conflicts`(10 秒以内に続けて呼ぶと前の結果が返る。古い pekoed で断られたら `pekoe --json ls` の各セッションの `overlaps`)。重なるものは順番にする
+- `pekoe --json conflicts --reads` の `read`・`base` の組(あるセッションが読んだファイルを、別のセッションや動いた base が変えた)は、どれを先に land するかを決める材料で、並列をやめる理由ではない
 - 依存は `--after <slug>` で記録する。先の変更が要るなら `--hold` も付ける
 - まだマージされていない作業のブランチを `--base` にしない(PR が積み重なり、先のマージ後に載せ直しと再レビューが要る。`pekoe new` も警告する)。先の変更に乗るなら `--after <先> --hold`。例外は独立レビューの `pekoe new review/<slug> --base <作業のブランチ>`
 - 依頼をまとめて並べてよい。人が `[orchestrator] max_running` を決めていれば、超えた分の `pekoe new` は `state: queued`(`queue` に理由)で返り、空いたら古い順に pekoe が始める。自分で数えて作るのを遅らせない。始まったことは `pekoe wait --slug <slug> --on started,failed,removed --since <new の cursor>` で分かる(queued の間はエージェントがいないので `pekoe send` は届かない)
