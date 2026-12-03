@@ -73,29 +73,31 @@ type Stat struct {
 // (pr.view has the full picture). Attention lists what changed since the
 // user last opened the PR view: ci_failed | changes_requested |
 // new_comment | mergeable (ci_failed also goes once no check fails). CIHead is the head whose settled CI wait's ci
-// told about, CIResult what it told (ciResult: green / red and which
+// told about, CIResult what it told (ciResult: green / red / cancelled and which
 // checks passed and failed): told again when the head moves or the
 // head's settled result differs from the one told (a check added late,
 // a re-run).
 type PRStatus struct {
-	State          string    `json:"state"` // OPEN | MERGED | CLOSED
-	Draft          bool      `json:"draft,omitempty"`
-	Pass           int       `json:"pass"`
-	Fail           int       `json:"fail"`
-	Pending        int       `json:"pending"`
-	Skip           int       `json:"skip,omitempty"`            // checks that ended neutral / skipped / cancelled / stale (in none of the three)
-	FailedChecks   []string  `json:"failed_checks,omitempty"`   // names of the failing checks (the first few)
-	ReviewDecision string    `json:"review_decision,omitempty"` // APPROVED | CHANGES_REQUESTED | REVIEW_REQUIRED
-	Unresolved     int       `json:"unresolved"`                // unresolved review threads
-	MergeState     string    `json:"merge_state,omitempty"`     // mergeStateStatus: CLEAN | BLOCKED | DIRTY | …
-	HeadSHA        string    `json:"head_sha,omitempty"`        // the PR's head commit on GitHub (headRefOid)
-	CIHead         string    `json:"ci_head,omitempty"`         // the head wait's ci was told for (all checks finished)
-	CIResult       string    `json:"ci_result,omitempty"`       // the result told for CIHead (green|red, counts, a hash of the checks)
-	LastComment    time.Time `json:"last_comment,omitempty"`    // newest comment / review / thread comment
-	LastThread     time.Time `json:"last_thread,omitempty"`     // newest comment on an unresolved thread
-	Attention      []string  `json:"attention,omitempty"`
-	AttentionAt    time.Time `json:"attention_at,omitempty"`
-	At             time.Time `json:"at"` // fetched
+	State           string    `json:"state"` // OPEN | MERGED | CLOSED
+	Draft           bool      `json:"draft,omitempty"`
+	Pass            int       `json:"pass"`
+	Fail            int       `json:"fail"`
+	Pending         int       `json:"pending"`
+	Skip            int       `json:"skip,omitempty"`             // checks that ended neutral / skipped (not needed: in none of the others)
+	Cancelled       int       `json:"cancelled,omitempty"`        // checks that ended cancelled / stale: never ran to the end, so not a pass (wait's ci says cancelled, merge's ci is not met)
+	FailedChecks    []string  `json:"failed_checks,omitempty"`    // names of the failing checks (the first few)
+	CancelledChecks []string  `json:"cancelled_checks,omitempty"` // names of the cancelled checks (the first few)
+	ReviewDecision  string    `json:"review_decision,omitempty"`  // APPROVED | CHANGES_REQUESTED | REVIEW_REQUIRED
+	Unresolved      int       `json:"unresolved"`                 // unresolved review threads
+	MergeState      string    `json:"merge_state,omitempty"`      // mergeStateStatus: CLEAN | BLOCKED | DIRTY | …
+	HeadSHA         string    `json:"head_sha,omitempty"`         // the PR's head commit on GitHub (headRefOid)
+	CIHead          string    `json:"ci_head,omitempty"`          // the head wait's ci was told for (all checks finished)
+	CIResult        string    `json:"ci_result,omitempty"`        // the result told for CIHead (green|red, counts, a hash of the checks)
+	LastComment     time.Time `json:"last_comment,omitempty"`     // newest comment / review / thread comment
+	LastThread      time.Time `json:"last_thread,omitempty"`      // newest comment on an unresolved thread
+	Attention       []string  `json:"attention,omitempty"`
+	AttentionAt     time.Time `json:"attention_at,omitempty"`
+	At              time.Time `json:"at"` // fetched
 }
 
 // Same reports whether two summaries show the same thing (fetch time aside).
@@ -103,11 +105,11 @@ func (p *PRStatus) Same(q *PRStatus) bool {
 	if p == nil || q == nil {
 		return p == q
 	}
-	if !slices.Equal(p.Attention, q.Attention) || !slices.Equal(p.FailedChecks, q.FailedChecks) {
+	if !slices.Equal(p.Attention, q.Attention) || !slices.Equal(p.FailedChecks, q.FailedChecks) || !slices.Equal(p.CancelledChecks, q.CancelledChecks) {
 		return false
 	}
 	return p.CIHead == q.CIHead && p.CIResult == q.CIResult && p.State == q.State && p.Draft == q.Draft && p.Pass == q.Pass && p.Fail == q.Fail &&
-		p.Pending == q.Pending && p.Skip == q.Skip && p.ReviewDecision == q.ReviewDecision && p.Unresolved == q.Unresolved &&
+		p.Pending == q.Pending && p.Skip == q.Skip && p.Cancelled == q.Cancelled && p.ReviewDecision == q.ReviewDecision && p.Unresolved == q.Unresolved &&
 		p.MergeState == q.MergeState && p.HeadSHA == q.HeadSHA && p.LastComment.Equal(q.LastComment) && p.LastThread.Equal(q.LastThread)
 }
 

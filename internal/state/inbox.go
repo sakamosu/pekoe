@@ -181,6 +181,7 @@ type InboxPR struct {
 	Pass           int    `json:"pass"`
 	Fail           int    `json:"fail"`
 	Pending        int    `json:"pending"`
+	Cancelled      int    `json:"cancelled,omitempty"` // checks cancelled / stale: not passed (PRStatus.Cancelled)
 	ReviewDecision string `json:"review_decision,omitempty"`
 	Unresolved     int    `json:"unresolved"`
 	MergeState     string `json:"merge_state,omitempty"`

@@ -40,6 +40,7 @@ export function factsBlock(it) {
       if (ps) {
         n.push(sep(), txt(ps.state || "?"), sep(), txt("CI "), colored(ps.fail ? "dim" : "ok", ps.pass + " pass"), txt(" "),
           colored(ps.fail ? "err" : "dim", ps.fail + " fail"), txt(" " + ps.pending + " pending"));
+        if (ps.cancelled) n.push(txt(" "), colored("warn", ps.cancelled + " cancelled"));
         if (ps.review_decision) n.push(sep(), txt(ps.review_decision));
         if (ps.merge_state) n.push(sep(), txt(ps.merge_state));
         if (ps.unresolved) n.push(sep(), colored("warn", ps.unresolved + " unresolved"));

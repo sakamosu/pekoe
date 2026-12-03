@@ -265,7 +265,7 @@ func (d *Daemon) inboxFacts(slug string) *state.InboxFacts {
 	}
 	if ps := s.PRStatus; ps != nil {
 		f.PRStatus = &state.InboxPR{State: ps.State, Draft: ps.Draft, Pass: ps.Pass, Fail: ps.Fail, Pending: ps.Pending,
-			ReviewDecision: ps.ReviewDecision, Unresolved: ps.Unresolved, MergeState: ps.MergeState, HeadSHA: ps.HeadSHA}
+			Cancelled: ps.Cancelled, ReviewDecision: ps.ReviewDecision, Unresolved: ps.Unresolved, MergeState: ps.MergeState, HeadSHA: ps.HeadSHA}
 	}
 	if mergeable(s) {
 		f.Merge = d.mergeCheck(s)

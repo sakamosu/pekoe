@@ -260,7 +260,8 @@ func Prefix(icon string) string {
 // ---- PR state (the #42 tag in the session list) ----
 
 // PRLook is the one icon after a session's PR number: merged / closed win,
-// then CI failure, changes requested, CI running, all green. ok is false
+// then CI failure, changes requested, CI running, a check cancelled, all
+// green. ok is false
 // when there is nothing to show yet (no summary, no checks, no review).
 func PRLook(ic IconSet, st *state.PRStatus) (StateLook, bool) {
 	if st == nil {
@@ -277,6 +278,8 @@ func PRLook(ic IconSet, st *state.PRStatus) (StateLook, bool) {
 		return StateLook{ic.ChangesReq, Warn, "changes"}, true
 	case st.Pending > 0:
 		return StateLook{ic.Pending, Dim, "ci run"}, true
+	case st.Cancelled > 0: // a check never ran to the end: not a pass
+		return StateLook{ic.Idle, Warn, "ci cancelled"}, true
 	case st.Pass > 0:
 		return StateLook{ic.Check, Ok, "ci pass"}, true
 	}

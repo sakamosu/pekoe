@@ -179,10 +179,14 @@ func (d *Daemon) mergeCheck(s *state.Session) *state.MergeCheck {
 		add("ci", false, "%d failed", ps.Fail)
 	case ps.Pending > 0:
 		add("ci", false, "%d pending", ps.Pending)
+	case ps.Cancelled > 0:
+		// a cancelled check never tested the head (no runner, stopped):
+		// not a pass. A re-run that passes meets it; else a person decides
+		add("ci", false, "%d cancelled (%s)", ps.Cancelled, checkList(ps.CancelledChecks, ps.Cancelled))
 	case ps.Pass == 0 && ps.Skip > 0:
-		// checks there, none passed (all cancelled or skipped): not met,
-		// as before; only a PR with no checks at all is "not required"
-		add("ci", false, "none passed (%d skipped or cancelled)", ps.Skip)
+		// checks there, none passed (all skipped): not met, as before;
+		// only a PR with no checks at all is "not required"
+		add("ci", false, "none passed (%d skipped)", ps.Skip)
 	case ps.Pass == 0:
 		// a repository with no CI: nothing to wait for, and pekoe does not
 		// ask for one (the evidence is the local tests and the review)

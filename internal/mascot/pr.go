@@ -23,6 +23,7 @@ type PR struct {
 	Pass           int
 	Fail           int
 	Pending        int
+	Cancelled      int    // checks that never ran to the end: not green
 	ReviewDecision string // APPROVED | CHANGES_REQUESTED | REVIEW_REQUIRED
 	Unresolved     int    // unresolved review threads
 	LastThread     time.Time
@@ -62,7 +63,7 @@ func (e PREvent) Celebrates() bool {
 }
 
 func (p *PR) open() bool  { return p.State == "OPEN" }
-func (p *PR) green() bool { return p.Pass > 0 && p.Fail == 0 && p.Pending == 0 }
+func (p *PR) green() bool { return p.Pass > 0 && p.Fail == 0 && p.Pending == 0 && p.Cancelled == 0 }
 
 // Red: an open PR with a failing check (the idle face clouds over).
 func (p *PR) Red() bool { return p != nil && p.open() && p.Fail > 0 }

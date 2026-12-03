@@ -346,6 +346,7 @@ body.pane-resizing { cursor: col-resize; user-select: none; }
 .ci-seg { background: var(--border); }
 .ci-seg.pass { background: var(--ok); }
 .ci-seg.fail { background: var(--err); }
+.ci-seg.cancel { background: var(--warn); }
 .says { display: flex; flex-direction: column; gap: 4px; }
 .says-cap { font-size: 11px; color: var(--dim); }
 .says-q { white-space: pre-wrap; overflow-wrap: anywhere; }

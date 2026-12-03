@@ -207,3 +207,60 @@ func TestWaitCISummaryIsOneLine(t *testing.T) {
 		t.Fatalf("summary: %q", got)
 	}
 }
+
+// A cancelled check (GitHub gave up on the job, e.g. no runner) is not a
+// pass: the head with one is told as cancelled, not green, with the
+// cancelled checks named; a failure as well makes it red, with the
+// cancelled count beside. A re-run that passes changes the result, so the
+// same head is told green then. Skipped and neutral checks stay out of it
+// (TestWaitCI: green with one skipped).
+func TestWaitCICancelled(t *testing.T) {
+	d, _, repo := setup(t)
+	ghd := fakeGH(t, "OPEN")
+	slug := prSession(t, d, repo)
+	d.update(slug, func(s *state.Session) { s.Parent = TapiSlug })
+	const head = "1111111111111111111111111111111111111111"
+	ok := func(name string, job int64) map[string]any { return actionsCheck(name, "COMPLETED", "SUCCESS", 1, job) }
+	step := func(what string, macos map[string]any, want ...string) {
+		t.Helper()
+		prFixture{Head: head, Checks: []map[string]any{ok("lint", 1), ok("test (ubuntu-latest)", 2), ok("vet", 3), macos}}.write(t, ghd)
+		poll(d)
+		got := ciEvents(d)
+		if len(got) != len(want) {
+			t.Fatalf("%s: %q, want %q", what, got, want)
+		}
+		for i, w := range want {
+			if got[i] != w {
+				t.Fatalf("%s: ci %d is %q, want %q", what, i, got[i], w)
+			}
+		}
+	}
+	cancelled := slug + ": PR #42 ci cancelled: 1 cancelled (test (macos-latest)), 3 passed, head " + head
+	step("one cancelled, three passed", actionsCheck("test (macos-latest)", "COMPLETED", "CANCELLED", 2, 4), cancelled)
+	if st := call[state.Session](t, d, "session.get", map[string]any{"slug": slug}).PRStatus; strings.HasPrefix(st.CIResult, "green") {
+		t.Fatalf("ci_result says green with a cancelled check: %+v", st)
+	}
+	step("re-run started", actionsCheck("test (macos-latest)", "IN_PROGRESS", "", 3, 5), cancelled)
+	step("re-run passed", actionsCheck("test (macos-latest)", "COMPLETED", "SUCCESS", 3, 5),
+		cancelled, slug+": PR #42 ci green: 4 passed, head "+head)
+}
+
+// A failure and a cancelled check on one head: red, with the cancelled
+// count beside.
+func TestWaitCICancelledAndFailed(t *testing.T) {
+	s := &state.Session{Slug: "a", PR: 7, PRStatus: (&PRView{State: "OPEN", HeadSHA: "abc", Checks: []PRCheck{
+		{Name: "lint", Conclusion: "FAILURE"}, {Name: "test (macos-latest)", Conclusion: "CANCELLED"}, {Name: "vet", Conclusion: "SUCCESS"},
+	}}).withBuckets().Summary()}
+	s.PRStatus.CIHead = s.PRStatus.HeadSHA
+	if got, want := ciSummary(s), "a: PR #7 ci red: 1 failed (lint), 1 cancelled, 1 passed, head abc"; got != want {
+		t.Fatalf("summary: %q, want %q", got, want)
+	}
+}
+
+// withBuckets sorts v's checks as fetchPRView does (checkBucket).
+func (v *PRView) withBuckets() *PRView {
+	for i := range v.Checks {
+		v.Checks[i].Bucket = checkBucket(v.Checks[i])
+	}
+	return v
+}

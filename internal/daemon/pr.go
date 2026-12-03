@@ -27,7 +27,7 @@ type PRCheck struct {
 	Workflow   string    `json:"workflow,omitempty"`
 	Status     string    `json:"status"`               // QUEUED | IN_PROGRESS | COMPLETED | … (StatusContext: its state)
 	Conclusion string    `json:"conclusion,omitempty"` // SUCCESS | FAILURE | …
-	Bucket     string    `json:"bucket"`               // pass | fail | pending | skip
+	Bucket     string    `json:"bucket"`               // pass | fail | pending | skip | cancel
 	URL        string    `json:"url,omitempty"`
 	StartedAt  time.Time `json:"started_at,omitempty"`
 	FinishedAt time.Time `json:"finished_at,omitempty"`
@@ -305,20 +305,30 @@ func latestChecks(checks []PRCheck) []PRCheck {
 	return out
 }
 
-// checkBucket sorts a check into pass | fail | pending | skip (like `gh pr checks`).
+// checkBucket sorts a check into pass | fail | pending | skip | cancel
+// (like `gh pr checks`). skip is a check not needed (a conditional job
+// skipped, a neutral result): it does not keep CI from green. cancel is one
+// that never ran to the end: CANCELLED (stopped by a person, a newer run or
+// GitHub, e.g. no runner acquired) and STALE (GitHub gave up on a check
+// left incomplete too long; only GitHub sets it). Neither tested the head,
+// so CI is not green with one, but it is no failure of the change either:
+// a re-run or a person decides (ciSummary, merge's ci).
 func checkBucket(c PRCheck) string {
 	switch c.Conclusion {
 	case "SUCCESS":
 		return "pass"
 	case "FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED":
 		return "fail"
-	case "NEUTRAL", "SKIPPED", "CANCELLED", "STALE":
+	case "NEUTRAL", "SKIPPED":
 		return "skip"
+	case "CANCELLED", "STALE":
+		return "cancel"
 	}
 	return "pending"
 }
 
-// failedChecksKept is how many failing checks' names the summary keeps.
+// failedChecksKept is how many failing (and cancelled) checks' names the
+// summary keeps.
 const failedChecksKept = 10
 
 // Summary is the small part kept on the session (Session.PRStatus).
@@ -337,6 +347,11 @@ func (v *PRView) Summary() *state.PRStatus {
 			st.Pending++
 		case "skip":
 			st.Skip++
+		case "cancel":
+			st.Cancelled++
+			if len(st.CancelledChecks) < failedChecksKept {
+				st.CancelledChecks = append(st.CancelledChecks, lineCut(c.Name, 60))
+			}
 		}
 	}
 	st.CIResult = ciResult(st, v.Checks)
@@ -390,50 +405,78 @@ func prAttention(prev, next *state.PRStatus) []string {
 }
 
 // ciSettled reports whether the CI of an open PR's head has a result: no
-// check is pending and at least one passed or failed. A PR without checks
-// (or with skipped ones only) never settles.
+// check is pending and at least one passed, failed or was cancelled. A PR
+// without checks (or with skipped ones only) never settles.
 func ciSettled(st *state.PRStatus) bool {
-	return st != nil && st.State == "OPEN" && st.HeadSHA != "" && st.Pending == 0 && st.Pass+st.Fail > 0
+	return st != nil && st.State == "OPEN" && st.HeadSHA != "" && st.Pending == 0 && st.Pass+st.Fail+st.Cancelled > 0
 }
 
-// ciResult is what wait's ci tells about checks (counted in st): green or
-// red, the counts, and a hash of which checks passed and which failed
-// (workflow, name and bucket; not the run, so a re-run with the same
-// outcome is the same result). A check added late or a re-run that turns
+// ciResult is what wait's ci tells about checks (counted in st): green,
+// red or cancelled, the counts, and a hash of which checks passed, failed
+// and were cancelled (workflow, name and bucket; not the run, so a re-run
+// with the same outcome is the same result). Without a cancelled check it
+// is what it was before cancelled was counted apart, so a head told before
+// is not told again for that. A check added late or a re-run that turns
 // red to green changes it, and the same head is told again (applyPRStatus).
 // Summary keeps it in PRStatus.CIResult; applyPRStatus replaces it with
 // the result told.
 func ciResult(st *state.PRStatus, checks []PRCheck) string {
 	var keys []string
 	for _, c := range checks {
-		if c.Bucket == "pass" || c.Bucket == "fail" {
+		if c.Bucket == "pass" || c.Bucket == "fail" || c.Bucket == "cancel" {
 			keys = append(keys, c.Workflow+"\x00"+c.Name+"\x00"+c.Bucket)
 		}
 	}
 	sort.Strings(keys)
 	sum := sha256.Sum256([]byte(strings.Join(keys, "\n")))
-	res := "green"
-	if st.Fail > 0 {
-		res = "red"
+	res := ciWord(st)
+	if st.Cancelled > 0 {
+		return fmt.Sprintf("%s %d/%d/%d %x", res, st.Pass, st.Fail, st.Cancelled, sum[:6])
 	}
 	return fmt.Sprintf("%s %d/%d %x", res, st.Pass, st.Fail, sum[:6])
 }
 
-// ciSummary is the one line wait's ci gives: green or red, the failed
-// checks and the head it is about.
+// ciWord is the settled CI's result in a word: red when a check failed,
+// cancelled when none failed but one was cancelled (not green: that check
+// never ran; a re-run or a person decides, not the agent), else green.
+func ciWord(st *state.PRStatus) string {
+	switch {
+	case st.Fail > 0:
+		return "red"
+	case st.Cancelled > 0:
+		return "cancelled"
+	}
+	return "green"
+}
+
+// checkList is up to three of names, and "+N more" for the rest of n.
+func checkList(names []string, n int) string {
+	if len(names) > 3 {
+		names = names[:3]
+	}
+	list := strings.Join(names, ", ")
+	if more := n - len(names); more > 0 {
+		list += fmt.Sprintf(", +%d more", more)
+	}
+	return list
+}
+
+// ciSummary is the one line wait's ci gives: green, red or cancelled, the
+// failed (or cancelled) checks and the head it is about.
 func ciSummary(s *state.Session) string {
 	st := s.PRStatus
-	res := fmt.Sprintf("green: %d passed", st.Pass)
-	if st.Fail > 0 {
-		names := st.FailedChecks
-		if len(names) > 3 {
-			names = names[:3]
+	var res string
+	switch ciWord(st) {
+	case "red":
+		res = fmt.Sprintf("red: %d failed (%s), ", st.Fail, checkList(st.FailedChecks, st.Fail))
+		if st.Cancelled > 0 {
+			res += fmt.Sprintf("%d cancelled, ", st.Cancelled)
 		}
-		list := strings.Join(names, ", ")
-		if more := st.Fail - len(names); more > 0 {
-			list += fmt.Sprintf(", +%d more", more)
-		}
-		res = fmt.Sprintf("red: %d failed (%s), %d passed", st.Fail, list, st.Pass)
+		res += fmt.Sprintf("%d passed", st.Pass)
+	case "cancelled":
+		res = fmt.Sprintf("cancelled: %d cancelled (%s), %d passed", st.Cancelled, checkList(st.CancelledChecks, st.Cancelled), st.Pass)
+	default:
+		res = fmt.Sprintf("green: %d passed", st.Pass)
 	}
 	return fmt.Sprintf("%s: PR #%d ci %s, head %s", s.Slug, s.PR, res, st.CIHead)
 }
@@ -443,10 +486,7 @@ func ciSummary(s *state.Session) string {
 // CIHead moves to a new head, applyPRStatus when the same head settles
 // with another result.
 func (d *Daemon) addCIChange(s *state.Session) {
-	brief := "ci green"
-	if s.PRStatus.Fail > 0 {
-		brief = "ci red"
-	}
+	brief := "ci " + ciWord(s.PRStatus)
 	d.changes.add(Change{Kind: kindCI, Slug: s.Slug, Summary: ciSummary(s), parent: s.Parent, parentBorn: s.ParentBorn, brief: brief})
 }
 

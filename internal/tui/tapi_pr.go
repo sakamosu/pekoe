@@ -39,7 +39,7 @@ func (m *model) sessionPR(s *state.Session) *mascot.PR {
 		return p
 	}
 	if p := s.PRStatus; p != nil {
-		return &mascot.PR{Number: s.PR, State: p.State, Pass: p.Pass, Fail: p.Fail,
+		return &mascot.PR{Number: s.PR, State: p.State, Pass: p.Pass, Fail: p.Fail, Cancelled: p.Cancelled,
 			Pending: p.Pending, ReviewDecision: p.ReviewDecision,
 			Unresolved: p.Unresolved, LastThread: p.LastThread}
 	}

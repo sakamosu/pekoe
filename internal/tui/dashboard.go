@@ -496,6 +496,10 @@ func dashStages(s *state.Session, mc *state.MergeCheck) [5]int {
 		st[3] = stFail
 	case ps.Pending > 0:
 		st[3] = stRun
+	case ps.Cancelled > 0:
+		// not passed, not failed: a re-run or a person decides (the
+		// phrase names it from merge's ci, "needs CI")
+		st[3] = stStale
 	case ps.Pass > 0:
 		st[3] = stOK
 	default:

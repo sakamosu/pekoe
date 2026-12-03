@@ -310,6 +310,9 @@ func factsLine(f *state.InboxFacts) string {
 		pr := fmt.Sprintf("PR #%d", f.PR)
 		if ps := f.PRStatus; ps != nil {
 			pr += fmt.Sprintf(" %s CI %d pass %d fail %d pending", ps.State, ps.Pass, ps.Fail, ps.Pending)
+			if ps.Cancelled > 0 {
+				pr += fmt.Sprintf(" %d cancelled", ps.Cancelled)
+			}
 			if ps.ReviewDecision != "" {
 				pr += " " + ps.ReviewDecision
 			}

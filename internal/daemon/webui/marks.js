@@ -82,26 +82,28 @@ export function gateBars(m) {
 }
 
 // ciBar: the PR's checks, one part a check (passed ok, failed err,
-// running dim), and the counts. null when no check is counted.
-// ps: the facts' pr_status.
+// cancelled warn, running dim), and the counts. null when no check is
+// counted. ps: the facts' pr_status.
 export function ciBar(ps) {
   if (!ps) return null;
-  const pass = ps.pass || 0, fail = ps.fail || 0, pend = ps.pending || 0;
-  const n = pass + fail + pend;
+  const pass = ps.pass || 0, fail = ps.fail || 0, cancel = ps.cancelled || 0, pend = ps.pending || 0;
+  const n = pass + fail + cancel + pend;
   if (!n) return null;
   const row = el("div", "meter ci");
   const bars = el("span", "bars");
   bars.setAttribute("role", "img");
-  bars.setAttribute("aria-label", "CI: " + pass + " of " + n + " checks passed, " + fail + " failed, " + pend + " running");
+  bars.setAttribute("aria-label", "CI: " + pass + " of " + n + " checks passed, " + fail + " failed, " + (cancel ? cancel + " cancelled, " : "") + pend + " running");
   const part = (k, times) => {
     for (let i = 0; i < times; i++) bars.append(el("i", "mseg " + k));
   };
   part("b-ok", pass);
   part("b-err", fail);
+  part("b-warn", cancel);
   part("b-pend", pend);
   const words = el("span", "mn");
-  words.append("CI ", colored(fail ? "err" : pend ? "text" : "ok", String(pass)), "/" + n);
+  words.append("CI ", colored(fail ? "err" : cancel ? "warn" : pend ? "text" : "ok", String(pass)), "/" + n);
   if (fail) words.append(colored("err", " · " + fail + " failed"));
+  if (cancel) words.append(colored("warn", " · " + cancel + " cancelled"));
   if (pend) words.append(" · " + pend + " running");
   row.append(bars, words);
   return row;

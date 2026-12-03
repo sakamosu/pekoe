@@ -82,7 +82,7 @@ type prItem struct {
 	comment *daemon.PRComment
 }
 
-var bucketOrder = map[string]int{"fail": 0, "pending": 1, "pass": 2, "skip": 3}
+var bucketOrder = map[string]int{"fail": 0, "cancel": 1, "pending": 2, "pass": 3, "skip": 4}
 
 // prItems lists the selectable rows in display order: the description, failed checks first,
 // each reviewer's latest review, unresolved threads first (grouped by file),
@@ -223,6 +223,12 @@ func (m *model) checkLook(c *daemon.PRCheck) theme.StateLook {
 		return theme.StateLook{Icon: m.ic.Check, Role: theme.Ok, Word: "pass"}
 	case "skip":
 		return theme.StateLook{Icon: m.ic.Idle, Role: theme.Dim, Word: strings.ToLower(c.Conclusion)}
+	case "cancel": // never ran to the end: not a pass, not the change's failure
+		word := "stale"
+		if c.Conclusion == "CANCELLED" {
+			word = "cancel" // the word column is 7 cells: "cancelled" would be cut
+		}
+		return theme.StateLook{Icon: m.ic.Warning, Role: theme.Warn, Word: word}
 	}
 	word := "run"
 	if c.Status == "QUEUED" || c.Status == "WAITING" || c.Status == "PENDING" || c.Status == "EXPECTED" || c.Status == "REQUESTED" {
@@ -377,11 +383,13 @@ func (m *model) prRows(cw int) (rows []row, start, end int) {
 			case "body":
 				section("Description", "")
 			case "check":
-				var fail, pend, pass int
+				var fail, cancel, pend, pass int
 				for _, c := range v.Checks {
 					switch c.Bucket {
 					case "fail":
 						fail++
+					case "cancel":
+						cancel++
 					case "pending":
 						pend++
 					case "pass":
@@ -391,6 +399,9 @@ func (m *model) prRows(cw int) (rows []row, start, end int) {
 				var sum []string
 				if fail > 0 {
 					sum = append(sum, th.FG(theme.Err, fmt.Sprintf("%d fail", fail)))
+				}
+				if cancel > 0 {
+					sum = append(sum, th.FG(theme.Warn, fmt.Sprintf("%d cancelled", cancel)))
 				}
 				if pend > 0 {
 					sum = append(sum, dimw(fmt.Sprintf("%d run", pend)))
