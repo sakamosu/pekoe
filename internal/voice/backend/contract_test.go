@@ -135,6 +135,9 @@ func TestContractFake(t *testing.T) {
 
 // The bundled say, called as pekoed calls it (pekoe voice-backend-say …,
 // here the test binary standing in for pekoe), with the real /usr/bin/say.
+// How long say takes is this Mac's, and its load's: slowSay holds it to the
+// protocol's time once, and the contract then checks what the bundled say
+// does with room for the load to change meanwhile (sayRoom).
 func TestContractBundledSay(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("the bundled say needs macOS (" + runtime.GOOS + ")")
@@ -144,7 +147,7 @@ func TestContractBundledSay(t *testing.T) {
 	}
 	dir := t.TempDir()
 	self := fakeBackend(t, filepath.Join(dir, "bin"), "fake-pekoe-say")
-	b, err := Resolve(Builtin, Options{Self: self, Dir: filepath.Join(dir, "data")})
+	b, err := Resolve(Builtin, Options{Self: self, Dir: filepath.Join(dir, "data"), Timeouts: sayRoom})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,6 +169,10 @@ func TestContractExternal(t *testing.T) {
 	}
 	contract(t, b)
 }
+
+// sayRoom is how long the contract gives the commands that run say: a
+// hang still fails, a busy Mac (other tests at once) does not.
+var sayRoom = Timeouts{Voices: 30 * time.Second, Synth: 30 * time.Second}
 
 // slowSay measures this Mac's say itself, not the bundled backend (a hang
 // in the backend must still fail): one sentence to warm it up, then one
