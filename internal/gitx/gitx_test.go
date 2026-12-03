@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestNormalizeURL(t *testing.T) {
@@ -665,5 +666,56 @@ func TestReadDiffStoppedMidLine(t *testing.T) {
 	ls := fs[0].Hunks[0].Lines
 	if len(ls) != 2 || ls[0].Cut || !ls[1].Cut || ls[1].Text != "par" {
 		t.Errorf("lines %+v", ls)
+	}
+}
+
+// A git worktree add running alongside leaves a linked worktree's admin
+// directory half written for a moment (commondir created, not yet written),
+// and git worktree list dies on it. Worktrees reads the list again; a
+// directory that stays broken is still an error, after the retries.
+func TestWorktreesRereadsHalfWrittenAdminDir(t *testing.T) {
+	r := newRepo(t, filepath.Join(t.TempDir(), "app"))
+	wt := filepath.Join(t.TempDir(), "feat-x")
+	if err := AddWorktree(r, wt, "feat/x", "main"); err != nil {
+		t.Fatal(err)
+	}
+	cd := filepath.Join(r, ".git", "worktrees", "feat-x", "commondir")
+	whole, err := os.ReadFile(cd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cd, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Run(r, "worktree", "list", "--porcelain"); err == nil {
+		t.Fatal("git worktree list read an empty commondir: the test no longer stands for the race")
+	}
+
+	sleeps := 0
+	worktreesSleep = func(time.Duration) {
+		sleeps++
+		if sleeps == 2 { // git worktree add writes it
+			os.WriteFile(cd, whole, 0o644)
+		}
+	}
+	t.Cleanup(func() { worktreesSleep = time.Sleep })
+	wts, err := Worktrees(r)
+	if err != nil {
+		t.Fatalf("Worktrees while the admin directory is half written: %v", err)
+	}
+	if len(wts) != 2 || wts[1].Branch != "feat/x" || sleeps != 2 {
+		t.Fatalf("worktrees = %+v after %d waits", wts, sleeps)
+	}
+
+	os.WriteFile(cd, nil, 0o644)
+	sleeps = 0
+	worktreesSleep = func(time.Duration) { sleeps++ }
+	if _, err := Worktrees(r); err == nil || !strings.Contains(err.Error(), "commondir") || sleeps != len(worktreesRetry) {
+		t.Fatalf("a directory that stays broken: err = %v after %d waits", err, sleeps)
+	}
+	// any other failure is returned at once
+	sleeps = 0
+	if _, err := Worktrees(t.TempDir()); err == nil || sleeps != 0 {
+		t.Fatalf("not a repository: err = %v after %d waits", err, sleeps)
 	}
 }
