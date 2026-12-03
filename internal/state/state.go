@@ -63,6 +63,14 @@ type Overlap struct {
 	ConflictFiles []string `json:"conflict_files,omitempty"`
 }
 
+// StaleRead is one entry of Session.Stale.
+type StaleRead struct {
+	Kind    string   `json:"kind"`              // "session" | "base"
+	Peer    string   `json:"peer"`              // the other session's slug; for base, the base's name
+	Files   []string `json:"files,omitempty"`   // read here, changed by the peer, not changed here
+	Changed []string `json:"changed,omitempty"` // base only: changed here too
+}
+
 type Stat struct {
 	Added   int `json:"added"`
 	Deleted int `json:"deleted"`
@@ -156,6 +164,11 @@ type Session struct {
 	SeenLines       int       `json:"seen_lines,omitempty"` // absolute line offset when the user left
 	Env             []string  `json:"env,omitempty"`
 	Overlaps        []Overlap `json:"overlaps,omitempty"` // conflict forecast (daemon/conflicts.go)
+	// Stale is what the session read (or changes) that changed elsewhere
+	// since: another open session changes it, or the base moved past it.
+	// For reference only: it does not count in Overlaps, the ⚠N or merge
+	// evidence (daemon/conflicts.go).
+	Stale []StaleRead `json:"stale,omitempty"`
 	// BaseFrom is the base the session had before pekoed moved it (empty:
 	// never moved): a session stacked on another's branch whose PR got
 	// merged goes on from that branch's own base (daemon/basemerged.go).
@@ -294,6 +307,9 @@ CREATE TABLE IF NOT EXISTS usage_cursors (slug TEXT NOT NULL, born TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS usage_ids (slug TEXT NOT NULL, born TEXT NOT NULL, id TEXT NOT NULL, path TEXT NOT NULL DEFAULT '', PRIMARY KEY(slug, born, id));
 CREATE TABLE IF NOT EXISTS usage_days (slug TEXT NOT NULL, born TEXT NOT NULL, repo TEXT NOT NULL, day TEXT NOT NULL, input INTEGER NOT NULL DEFAULT 0, output INTEGER NOT NULL DEFAULT 0, cache_creation INTEGER NOT NULL DEFAULT 0, cache_read INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(slug, born, day));
 CREATE INDEX IF NOT EXISTS usage_days_day ON usage_days(day);
+CREATE TABLE IF NOT EXISTS peer_log (at TEXT NOT NULL, repo_id TEXT NOT NULL, kind TEXT NOT NULL, reader TEXT NOT NULL, reader_born TEXT NOT NULL, peer TEXT NOT NULL, file TEXT NOT NULL, delivered_at TEXT NOT NULL DEFAULT '', UNIQUE(reader, reader_born, kind, peer, file));
+CREATE INDEX IF NOT EXISTS peer_log_at ON peer_log(at);
+CREATE TABLE IF NOT EXISTS land_log (at TEXT NOT NULL, repo_id TEXT NOT NULL, slug TEXT NOT NULL, born TEXT NOT NULL, ok INTEGER NOT NULL, reason TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS session_log (slug TEXT NOT NULL, born TEXT NOT NULL, repo TEXT NOT NULL, repo_id TEXT NOT NULL DEFAULT '', branch TEXT NOT NULL DEFAULT '', pr INTEGER NOT NULL DEFAULT 0, merged_at TEXT NOT NULL DEFAULT '', ended_at TEXT NOT NULL DEFAULT '', PRIMARY KEY(slug, born));
 `
 

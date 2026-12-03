@@ -49,7 +49,7 @@ type boxOpt struct {
 	title    string // already styled
 	right    string // right side of the title line, already styled
 	rows     []row
-	footer   string // dim summary line pinned to the bottom
+	footer   string // dim summary line pinned to the bottom (lines split by "\n")
 	focused  bool
 	pad      int // horizontal padding inside the border (default 1)
 	modal    bool
@@ -108,11 +108,13 @@ func (m *model) box(width, height int, o boxOpt) []string {
 
 	bodyH := height - 2
 	rows := o.rows
-	hasFooter := o.footer != "" && bodyH >= 2
-	avail := bodyH
-	if hasFooter {
-		avail--
+	var footer []string
+	if o.footer != "" {
+		footer = strings.Split(o.footer, "\n")
+		// the body keeps a row at least: the last footer lines give way
+		footer = footer[:min(len(footer), max(bodyH-1, 0))]
 	}
+	avail := bodyH - len(footer)
 	if len(rows) > avail {
 		switch {
 		case o.bottom:
@@ -152,8 +154,8 @@ func (m *model) box(width, height int, o boxOpt) []string {
 	for len(lines) < avail {
 		lines = append(lines, blank)
 	}
-	if hasFooter {
-		lines = append(lines, padS+fit(o.footer, cw)+padS)
+	for _, f := range footer {
+		lines = append(lines, padS+fit(f, cw)+padS)
 	}
 	for i, l := range lines {
 		out = append(out, b(0, i+1, vt)+l+b(width-1, i+1, vt))

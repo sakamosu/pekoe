@@ -217,6 +217,8 @@ func usage() {
   pekoe issues [--repo R] [--all|--label L] [--refresh] [--json]   open GitHub issues (default: assigned to you)
   pekoe issues <N> [--repo R] [--json]  an issue's body and comments
   pekoe conflicts [--repo R] [--json]  sessions touching the same files (conflict forecast)
+  pekoe conflicts --reads              also files a session read that changed elsewhere (reference)
+  pekoe conflicts --log [--days N]     counts of those relations and of lands (default 14 days)
   pekoe cleanup [--all|--repo R] [--stale 72h]   landed, merged and long-stopped sessions, with uncommitted / unpushed work
   pekoe cleanup --rm <slug>... | --rm --landed [--force] [--yes]   remove the ones you pick (agents: landed only)
   pekoe send <slug> <text>      <slug> may also be <repo>/<slug>

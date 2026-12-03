@@ -259,6 +259,7 @@ type Daemon struct {
 	mergeRuns    sync.Map             // slug -> state.MergeRun: pekoed's latest merge on a person's answer (mergerun.go)
 	merging      sync.WaitGroup       // runMerge goroutines (mergerun.go); tests wait for them before cleaning up
 	stopping     atomic.Int32         // Stop hooks being handled (onStop); tests wait for none
+	landFetches  sync.WaitGroup       // fetches of the base after a land (refreshBaseAfterLand); tests wait for them before cleaning up
 	hooking      atomic.Int32         // session.event calls being handled (hEvent); shutdown waits for them
 	gitw         gitWatches           // .git/hooks and config around the hooks (gitwatch.go)
 	voice        *voiceHub            // pekoe voice (voice.go)
@@ -708,6 +709,7 @@ func (d *Daemon) registerHandlers() {
 		"changes":               bind(d.hChanges),
 		"changes.diff":          bind(d.hChangesDiff),
 		"conflicts.list":        bind(d.hConflicts),
+		"conflicts.log":         bind(d.hConflictsLog),
 		"cleanup.list":          bind(d.hCleanup),
 		"review.start":          bind(d.hReviewStart),
 		"review.end":            bind(d.hReviewEnd),

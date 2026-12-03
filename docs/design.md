@@ -133,6 +133,8 @@ stateDiagram-v2
 
 **衝突予報** — 並行するセッション同士が同じファイルを触っていると、左ペインの行に `⚠2`(相手の数)が出る。重なりだけなら warn、コミット済みの内容が `git merge-tree` で衝突するなら err。触っているファイルは base からの変更(コミット済み + 未コミット)と許可待ちの Edit/Write の対象で、pekoed が tickLoop で 10 秒ごとに計算する。許可モーダルには「also changed in <slug>」、Changes パネルには各ファイルの相手、land の確認には衝突する相手とファイルが出る。
 
+同じ計算で、参考として「読んだ前提が変わった」ことも見る(Peer Awareness の段階 0)。hook の `PostToolUse` で成功した `Read` のパスを pekoed のメモリに集め(ReadSet。書いた側は git から取るので、hook で観測するのは Read だけ)、自分が読んだファイルを別のセッションが変えている(Write–Read)・分かれた後に base が変えた(動いた base)を、各セッションの `stale` に置く。判定は集合演算と git だけで、モデルは呼ばない。エージェントには何も送らない。注意を引く状態ではないので `⚠` も警告色も使わず、Changes の脚注に dim の 1 行(`read since changed  feat-b 1 · main moved 2`)と `pekoe conflicts --reads` で見せる。`overlaps`・`⚠N`・`merge.check` は変えない(多数が読むファイルでマージが止まらないように)。頻度と hub ファイルの実数を見るため、関係が初めて現れたときと land の結果を state.db に記録し、`pekoe conflicts --log` で数える。本人に届けるのは、記録を見てからの別の段階。
+
 **許可モーダル** — どのセッションでも、tapi chat でも、許可待ち(`wait_kind == permission`)になったら、何を選んでいても・tapi chat を開いていても、許可モーダルを最前面に出す(あちこちのセッションへ移動しながら答えずに済むように)。タイトルにリポジトリ・ブランチ(tapi は `tapi chat`)・待ち時間、本文にセッションの slug を出し、2 つ以上待っていれば `· 3 waiting` と数を添える。複数あれば待ち始めの古い順に 1 つずつ出す。`y` allow・`n` deny・`A` always は、セッションには `session.answer`、tapi には `tapi.answer`(同じ処理で tapi chat に打つ)で答え、どちらも表示したツールを `expect` に付ける。選択も画面も切り替えない。`g` だけはそのセッションへ移って打ち込みに入る(tapi なら tapi chat を開く)。`esc`・`g`・答えたもので閉じた許可待ちは、同じ待ち(待ち始めの時刻と、待っているツールが同じ)の間は出し直さない。答えが断られて別のツールの許可に変わっていれば、すぐ出し直す。文字を打っている間(`textEntry`: [4] の pty への打ち込み、[1] の `/` の絞り込み、Issues の検索、[4] のピックカードの指示)は割り込まない(打っていた `y` / `n` がモーダルに入る事故を防ぐ)。抜けたら、その場で出す。ほかのモーダル(入力欄を持つものも)・レビュー面・チュートリアルの間も出さない。モーダルを出したら、同じ待ちのトーストは消す(モーダルが言っているので二重にしない)。ステータスバーの声・`]a`・OS の通知はそのまま(モーダルを `esc` で閉じた後の手がかり、端末を離れているときの知らせとして残す)。
 
 **Attention queue** — waiting のセッションを待ち時間順に並べた行列。`]a` で次の待ちへ飛び、答えて `[a` で元の場所に戻る。複数待っていれば順に巡る。
@@ -382,7 +384,8 @@ CLI は人間とエージェントの両方が叩く。出力は `--json` で機
 | `pekoe open <worktree>` / `pekoe adopt` | 既存を開く / 管理下に入れる |
 | `pekoe ls [--all \| --repo R]` | セッション一覧と状態。リポジトリの中では既定でそのリポジトリだけ、`--all` で全部。リポジトリの外では全部をリポジトリごとの見出しでまとめる(1 つなら見出しなし)。slug がブランチ名どおりでないときは `slug <slug>` を添える。`--json` は絞り込みだけ反映した配列 |
 | `pekoe issues [--repo R] [--all \| --label L] [--refresh]` / `pekoe issues <N>` | GitHub の open issue(既定は自分担当)と、すでにあるセッション / issue の本文とコメント |
-| `pekoe conflicts [--repo R]` | 衝突予報。同じファイルを触っている open なセッションのペアと、コミット済みの内容が衝突するか(`git merge-tree`)。`--repo` で絞り込み |
+| `pekoe conflicts [--repo R] [--reads]` | 衝突予報。同じファイルを触っている open なセッションのペアと、コミット済みの内容が衝突するか(`git merge-tree`)。`--repo` で絞り込み。`--reads` で読んだファイルの関係(参考)も |
+| `pekoe conflicts --log [--days N]` | 読み・書きの関係と land の結果の記録を数える |
 | `pekoe send <slug> <text>` | pty に文字を送る。slug を取るコマンド(`send` `review` `land` `rm` `dev` `undo` `answer`)は `<repo>/<slug>` でも指定できる |
 | `pekoe event` | hooks から呼ばれる。stdin の JSON(session\_id, cwd, hook 名)をデーモンに渡す |
 | `pekoe review [<slug> \| gh#N [--repo R]]` | レビュー面を開く |

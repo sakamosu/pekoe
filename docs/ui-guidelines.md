@@ -130,7 +130,7 @@
 
 - パネル最下行に dim の集計行を1行置ける（`1 waiting · oldest 3m   1 to review`）。状態アイコンは状態色のまま、文字は dim。本文色は使わない。
 - フッターにキーヒントは置かない（ボトムバーの仕事）。
-- Changes パネルのフッターは衝突予報の集計（`⚠ feat-b conflict   ⚠ feat-c overlap`）。各ファイル行の末尾にも、同じファイルを触っている相手を `⚠ slug` で添える（パスが先に縮む）。
+- Changes パネルのフッターは衝突予報の集計（`⚠ feat-b conflict   ⚠ feat-c overlap`）。読んだファイルが他所で変わったこと（`stale`）は参考なので、その下に dim の 1 行で `read since changed  feat-b 1 · main moved 2` と出し、`⚠` も警告色も使わない。各ファイル行の末尾にも、同じファイルを触っている相手を `⚠ slug` で添える（パスが先に縮む）。
 
 【ペイン内カード】
 

@@ -95,10 +95,16 @@ func (m *model) changeLine(c change, peers []state.Overlap, cw int) string {
 }
 
 // changesFooter sums up the forecast under Changes: one ⚠ per peer, with the
-// state word (conflict / overlap) so it reads without color too.
+// state word (conflict / overlap) so it reads without color too. Under it,
+// in dim and with no ⚠ (for reference, nothing to act on), a line of the
+// files the session read that changed elsewhere (Session.Stale).
 func (m *model) changesFooter(s *state.Session) string {
-	if s == nil || len(s.Overlaps) == 0 {
+	if s == nil {
 		return ""
+	}
+	stale := m.staleLine(s)
+	if len(s.Overlaps) == 0 {
+		return stale
 	}
 	var parts []string
 	for _, o := range s.Overlaps {
@@ -108,7 +114,28 @@ func (m *model) changesFooter(s *state.Session) string {
 		}
 		parts = append(parts, m.th.FG(overlapRole(o), m.ic.Warning)+m.th.FG(theme.Dim, " "+o.Slug+" "+word))
 	}
+	if stale != "" {
+		return strings.Join(parts, "   ") + "\n" + stale
+	}
 	return strings.Join(parts, "   ")
+}
+
+// staleLine is "read since changed  feat-b 2 · main moved 3": per peer
+// (another session, or the base that moved), how many of the files this
+// session read, or changes, it changed. "" when none.
+func (m *model) staleLine(s *state.Session) string {
+	if len(s.Stale) == 0 {
+		return ""
+	}
+	var parts []string
+	for _, r := range s.Stale {
+		name := r.Peer
+		if r.Kind == "base" {
+			name += " moved"
+		}
+		parts = append(parts, fmt.Sprintf("%s %d", name, len(r.Files)+len(r.Changed)))
+	}
+	return m.th.FG(theme.Dim, "read since changed  "+strings.Join(parts, tx(" · ")))
 }
 
 // confirmNote is one line above a confirm question (land's forecast).
