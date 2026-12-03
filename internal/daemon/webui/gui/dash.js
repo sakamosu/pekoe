@@ -74,11 +74,11 @@ export function mergeGates(m) {
 }
 
 // ciBar: the PR's checks as pekoed read them, one segment a check
-// (passed ok, failed err, pending border), with the counts beside it.
-// No checks at all is said in words (no bar).
+// (passed ok, failed err, cancelled warn, pending border), with the counts
+// beside it. No checks at all is said in words (no bar).
 export function ciBar(ps) {
-  const pass = ps.pass || 0, fail = ps.fail || 0, pending = ps.pending || 0;
-  const n = pass + fail + pending;
+  const pass = ps.pass || 0, fail = ps.fail || 0, cancel = ps.cancelled || 0, pending = ps.pending || 0;
+  const n = pass + fail + cancel + pending;
   const box = el("div", "ci");
   const top = el("div", "ci-top");
   top.append(el("span", "g-name", "CI"));
@@ -87,6 +87,7 @@ export function ciBar(ps) {
   else {
     cnt.append(colored("ok", String(pass)), txt("/" + n + " passed"));
     if (fail) cnt.append(txt(" · "), colored("err", fail + " failed"));
+    if (cancel) cnt.append(txt(" · "), colored("warn", cancel + " cancelled"));
     if (pending) cnt.append(txt(" · " + pending + " pending"));
   }
   top.append(cnt);
@@ -94,8 +95,8 @@ export function ciBar(ps) {
   if (n) {
     const bars = el("div", "ci-bars");
     bars.setAttribute("role", "img");
-    bars.setAttribute("aria-label", "CI: " + pass + " passed, " + fail + " failed, " + pending + " pending");
-    for (let i = 0; i < n; i++) bars.append(el("span", "ci-seg " + (i < pass ? "pass" : i < pass + fail ? "fail" : "pending")));
+    bars.setAttribute("aria-label", "CI: " + pass + " passed, " + fail + " failed, " + (cancel ? cancel + " cancelled, " : "") + pending + " pending");
+    for (let i = 0; i < n; i++) bars.append(el("span", "ci-seg " + (i < pass ? "pass" : i < pass + fail ? "fail" : i < pass + fail + cancel ? "cancel" : "pending")));
     box.append(bars);
   }
   return box;
@@ -482,6 +483,8 @@ export function stepLook(f, name) {
   }
   // a PR with no CI checks at all: not required (merge.check), said so
   if (name === "ci" && /^no CI checks/.test(step.detail || "")) return ["todo", "○", "n/a"];
+  // a check cancelled (never ran): not passed; a re-run or a person decides
+  if (name === "ci" && /^\d+ cancelled/.test(step.detail || "")) return ["todo", "○", "cancelled"];
   // a PR to push again (the branch went back to work): its number stays
   if (name === "pr" && f.pr) return ["todo", "○", "#" + f.pr];
   return ["todo", "○", ""];

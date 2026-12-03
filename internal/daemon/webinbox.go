@@ -183,9 +183,10 @@ type webLater struct {
 }
 
 type webCI struct {
-	Pass    int `json:"pass"`
-	Fail    int `json:"fail"`
-	Pending int `json:"pending"`
+	Pass      int `json:"pass"`
+	Fail      int `json:"fail"`
+	Pending   int `json:"pending"`
+	Cancelled int `json:"cancelled,omitempty"`
 }
 
 // webFlowGroup: the sessions one requester (parent) started for one
@@ -388,7 +389,7 @@ func (d *Daemon) webFlowOf(s *state.Session, mc *state.MergeCheck) webFlow {
 		f.Later = append(f.Later, l)
 	}
 	if ps := s.PRStatus; ps != nil && s.PR > 0 {
-		f.CI = &webCI{Pass: ps.Pass, Fail: ps.Fail, Pending: ps.Pending}
+		f.CI = &webCI{Pass: ps.Pass, Fail: ps.Fail, Pending: ps.Pending, Cancelled: ps.Cancelled}
 	}
 	if s.PR > 0 && s.State != state.Landed {
 		f.Merge = mc
@@ -487,10 +488,12 @@ func (d *Daemon) webFlowOf(s *state.Session, mc *state.MergeCheck) webFlow {
 		step("ci", stepFail, fmt.Sprintf("%d failed", ps.Fail))
 	case ps.Pending > 0:
 		step("ci", stepNow, fmt.Sprintf("%d pending", ps.Pending))
+	case ps.Cancelled > 0: // not done, not failed: a re-run or a person decides (merge.check)
+		step("ci", stepTodo, fmt.Sprintf("%d cancelled (%s), %d passed", ps.Cancelled, checkList(ps.CancelledChecks, ps.Cancelled), ps.Pass))
 	case ps.Pass > 0:
 		step("ci", stepDone, fmt.Sprintf("all %d passed", ps.Pass))
 	case ps.Skip > 0:
-		step("ci", stepTodo, fmt.Sprintf("none passed (%d skipped or cancelled)", ps.Skip))
+		step("ci", stepTodo, fmt.Sprintf("none passed (%d skipped)", ps.Skip))
 	default: // a repository with no CI: not required (merge.check)
 		step("ci", stepTodo, "no CI checks (not required)")
 	}

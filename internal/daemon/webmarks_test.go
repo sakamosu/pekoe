@@ -47,6 +47,8 @@ r.noGates = gateBars({ conds: [] }) === null && gateBars(undefined) === null;
 const c = ciBar({ pass: 3, fail: 1, pending: 2 });
 r.ci = [cls(c, /^mseg /).map((b) => b.className), cls(c, /^mn$/)[0].textContent];
 r.ciAll = cls(ciBar({ pass: 5, fail: 0, pending: 0 }), /^mn$/)[0].textContent;
+const cc = ciBar({ pass: 3, fail: 0, cancelled: 1, pending: 0 });
+r.ciCancelled = [cls(cc, /^mseg /).map((b) => b.className), cls(cc, /^mn$/)[0].textContent];
 r.noCI = ciBar({ pass: 0, fail: 0, pending: 0 }) === null && ciBar(null) === null;
 
 r.meters = [
@@ -58,16 +60,17 @@ r.meters = [
 console.log(JSON.stringify(r));
 `)
 	var r struct {
-		Band       [][3]string
-		BandQueued []string
-		Looks      [][2]string
-		Steps      [][3]string
-		Gates      []json.RawMessage
-		NoGates    bool
-		CI         []json.RawMessage
-		CIAll      string
-		NoCI       bool
-		Meters     []json.RawMessage
+		Band        [][3]string
+		BandQueued  []string
+		Looks       [][2]string
+		Steps       [][3]string
+		Gates       []json.RawMessage
+		NoGates     bool
+		CI          []json.RawMessage
+		CIAll       string
+		CICancelled json.RawMessage
+		NoCI        bool
+		Meters      []json.RawMessage
 	}
 	if err := json.Unmarshal(out, &r); err != nil {
 		t.Fatalf("node output: %v\n%s", err, out)
@@ -115,6 +118,10 @@ console.log(JSON.stringify(r));
 	// a part a check: passed, failed, running
 	if got, want := j(r.CI), `[["mseg b-ok","mseg b-ok","mseg b-ok","mseg b-err","mseg b-pend","mseg b-pend"],"CI 3/6 · 1 failed · 2 running"]`; got != want {
 		t.Errorf("ci:\n got %s\nwant %s", got, want)
+	}
+	// a cancelled check is a part of its own (warn), not a pass
+	if got, want := j(r.CICancelled), `[["mseg b-ok","mseg b-ok","mseg b-ok","mseg b-warn"],"CI 3/4 · 1 cancelled"]`; got != want {
+		t.Errorf("ci with a cancelled check:\n got %s\nwant %s", got, want)
 	}
 	if r.CIAll != "CI 5/5" {
 		t.Errorf("ci all passed: %q", r.CIAll)

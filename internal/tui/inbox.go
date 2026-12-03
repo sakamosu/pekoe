@@ -308,6 +308,9 @@ func (im *inboxModal) view() []string {
 				pr := fmt.Sprintf("#%d", f.PR)
 				if ps := f.PRStatus; ps != nil {
 					pr += th.FG(theme.Dim, fmt.Sprintf(tx(" · %s · CI %d pass %d fail %d pending"), ps.State, ps.Pass, ps.Fail, ps.Pending))
+					if ps.Cancelled > 0 {
+						pr += th.FG(theme.Warn, fmt.Sprintf(" %d cancelled", ps.Cancelled))
+					}
 					if ps.ReviewDecision != "" {
 						pr += th.FG(theme.Dim, tx(" · ")+ps.ReviewDecision)
 					}

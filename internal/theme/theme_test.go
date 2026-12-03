@@ -68,7 +68,7 @@ func TestAccentPaletteOnlyFromRoles(t *testing.T) {
 func TestPRLookDistinct(t *testing.T) {
 	cases := []state.PRStatus{
 		{State: "MERGED"}, {State: "CLOSED"}, {State: "OPEN", Fail: 1}, {State: "OPEN", ReviewDecision: "CHANGES_REQUESTED"},
-		{State: "OPEN", Pending: 1}, {State: "OPEN", Pass: 1},
+		{State: "OPEN", Pending: 1}, {State: "OPEN", Pass: 1}, {State: "OPEN", Pass: 3, Cancelled: 1},
 	}
 	for _, set := range []string{"nerd", "unicode", "ascii"} {
 		ic := Icons(set)

@@ -498,6 +498,13 @@ func TestDashStagesReview(t *testing.T) {
 		}(), &state.MergeCheck{PR: 42, PRHead: "def5678", Ready: true, Missing: []string{}, Conds: []state.MergeCond{
 			{Name: "land", OK: true}, {Name: "review", OK: true}, {Name: "ci", OK: true, Detail: "no CI checks (not required)"}}},
 			[5]int{stOK, stOK, stOK, stNone, stReady}, "ready to merge", ""},
+		{"PR, a check cancelled: CI not green, not failed", func() *state.Session {
+			s := opened(&state.Session{State: state.Done, Review: pass})
+			s.PRStatus.Cancelled, s.PRStatus.CancelledChecks = 1, []string{"test (macos-latest)"}
+			return s
+		}(), &state.MergeCheck{PR: 42, PRHead: "def5678", Missing: []string{"ci"}, Conds: []state.MergeCond{
+			{Name: "land", OK: true}, {Name: "review", OK: true}, {Name: "ci", OK: false, Detail: "1 cancelled (test (macos-latest))"}}},
+			[5]int{stOK, stOK, stOK, stStale, stNone}, "needs CI", "1 cancelled (test (macos-latest))"},
 		{"PR, re-review under way", opened(&state.Session{State: state.Done, Review: &state.ReviewSummary{ID: 4, Verdict: "pending", ReviewedSHA: "def5678"}}),
 			review(false, "独立レビューの最中(報告 p4・def5678)", false), [5]int{stOK, stRun, stOK, stOK, stNone}, "in review", ""},
 	}

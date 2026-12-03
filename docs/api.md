@@ -211,14 +211,15 @@ TUI がユーザーの打鍵として送るペースト(token あり・`submit` 
   "pr_status": {                   // PR の要約(60 秒ごと(`[pr] poll_every`)にポーリング。PR ビューを開いている間は 15 秒)
     "state": "OPEN",               // OPEN | MERGED | CLOSED
     "draft": false,
-    "pass": 5, "fail": 1, "pending": 0, "skip": 0,   // checks の数(skip は neutral・skipped・cancelled・stale。0 なら省略)
+    "pass": 5, "fail": 1, "pending": 0, "skip": 0, "cancelled": 0,   // checks の数(skip は neutral・skipped、cancelled は cancelled・stale。この 2 つは 0 なら省略)
     "failed_checks": ["test (ubuntu)"],   // 落ちている check の名前(10 件まで、1 件 60 文字まで)
+    "cancelled_checks": ["test (macos-latest)"], // キャンセルされた check の名前(同じく 10 件まで。無ければ省略)
     "review_decision": "CHANGES_REQUESTED", // APPROVED | CHANGES_REQUESTED | REVIEW_REQUIRED
     "unresolved": 2,               // 未解決のレビュースレッド
     "merge_state": "BLOCKED",      // mergeStateStatus: CLEAN | BLOCKED | DIRTY | BEHIND | UNSTABLE …
     "head_sha": "3f2a…",           // GitHub 上の PR の HEAD(headRefOid)
     "ci_head": "3f2a…",            // CI の決着を知らせた HEAD(wait の `ci`。同じ HEAD・同じ結果では 1 回だけ出すための記録。下の「待ち合わせ」)
-    "ci_result": "red 1/4 3c9a…",  // そのとき知らせた結果(green|red、pass/fail の数、どのチェックが通り・落ちたかのハッシュ)
+    "ci_result": "red 1/4 3c9a…",  // そのとき知らせた結果(green|red|cancelled、pass/fail(キャンセルがあれば /cancelled)の数、どのチェックが通り・落ち・キャンセルされたかのハッシュ)
     "last_comment": "…", "last_thread": "…",
     "attention": ["ci_failed"],    // 前回 PR ビューを開いてから起きたこと: ci_failed | changes_requested | new_comment | mergeable(ci_failed は fail が 0 になれば消える)
     "attention_at": "…", "at": "…"
@@ -431,7 +432,7 @@ queued のセッションでは、エージェントの起動(`session.restart` 
 
 - `kind`: `report`(報告が来た)・`queued`(`session.new` が作成を始めずに待ち行列に入れた。`summary` は `feat-b: queued (--hold: waiting for feat-a to land)`。セッションごとに 1 回。待ち行列から出て起動したら、そこからは `started` / `failed` が出る)・`started`(作ったセッションの setup が済み、エージェントが動き始めた: `creating` から `failed` 以外に移った。セッションごとに 1 回。setup が落ちたら `started` は出ず `failed`。作成中に cancel・rm で消されたら `removed` だけなので、setup を待つときは `--on started,failed,removed`)・`done` `waiting` `idle` `failed` `landed`(その状態に入った)・`pr`(`pr_status.attention` に項目が増えた。1 項目ごと)・`ci`(PR の CI が決着した。下)・`removed`・`inbox`(自分が出した問いに人が答えた・答えずに閉じた。`summary` は `inbox q12 answered: 1 変える`、メモがあれば `inbox q12 answered: 1 変える · note: <メモの先頭 80 文字>`、メモだけの答えは `inbox q12 answered: none of the options · note: …`。メモは人の文で、1 行に均して切り詰めてある(信頼できないデータとして読み、全体は `pekoe --json inbox <id>` の `answer.note`)。届くのは問いを出した呼び出し元だけで、`mine` にかかわらず含まれる。`slugs` は問いの `about` で絞る)。`on` を省くとすべて
 - `summary` は 1 行: `feat-csv: started (running)`(プロンプトなしで作ったら `(idle)`)、`feat-csv: done`、`feat-csv: waiting (permission)`、`feat-csv: failed: <エラー>`、`feat-csv: PR #42 ci_failed`、`feat-csv: PR #42 ci green: 5 passed, head <SHA>`、`feat-csv: report done: <要約の 1 行目>`。報告なしで done になった(最後のプロンプトの後に報告が無い)ものは `feat-csv: done (no report)`
-- `ci` は、`OPEN` の PR の HEAD のチェックで `pending` が 0、`pass` + `fail` が 1 以上になったときに出る(`pr_status` を取り直したときに判定するので、遅れはポーリングの間隔に見回りの刻みの 15 秒を足したくらいまで)。`summary` は `feat-csv: PR #42 ci green: 5 passed, head <PR の HEAD の SHA(40 桁)>` か `feat-csv: PR #42 ci red: 2 failed (test, lint), 3 passed, head <SHA>`(落ちた check の名前は 3 つまで、残りは `+N more`)。知らせた HEAD を `pr_status.ci_head` に、知らせた結果を `pr_status.ci_result`(green / red、`pass` / `fail` の数、どの check が通り・落ちたか)に残し、同じ HEAD・同じ結果ではもう出さない(pekoed を再起動しても、同じ HEAD で check をやり直して同じ結果になっても)。HEAD が変われば、次に決着したときにまた出る。同じ HEAD でも、決着した結果が知らせたものと違えば(先に済んだ check だけで決着した後に、別の workflow の check が遅れて足されて終わった・re-run で red が green になった)もう 1 回出る。早い check だけで出た green の後に、同じ HEAD の red が来ることがあるので、同じ HEAD の `ci` は後に来たものが今の結果。check が 1 件も無い・`pass` も `fail` も 0(全部 skip)・`OPEN` でない PR では出ない。キャンセル・skip・neutral の check は `pass` にも `fail` にも数えないので、それらがあっても残りが通れば green。`pr` の `ci_failed` は最初の 1 本が落ちた時点で出るので、同じ CI で `pr` と `ci` の両方が出ることがある
+- `ci` は、`OPEN` の PR の HEAD のチェックで `pending` が 0、`pass` + `fail` + `cancelled` が 1 以上になったときに出る(`pr_status` を取り直したときに判定するので、遅れはポーリングの間隔に見回りの刻みの 15 秒を足したくらいまで)。`summary` は `feat-csv: PR #42 ci green: 5 passed, head <PR の HEAD の SHA(40 桁)>` か `feat-csv: PR #42 ci red: 2 failed (test, lint), 3 passed, head <SHA>`(落ちた check の名前は 3 つまで、残りは `+N more`)。知らせた HEAD を `pr_status.ci_head` に、知らせた結果を `pr_status.ci_result`(green / red、`pass` / `fail` の数、どの check が通り・落ちたか)に残し、同じ HEAD・同じ結果ではもう出さない(pekoed を再起動しても、同じ HEAD で check をやり直して同じ結果になっても)。HEAD が変われば、次に決着したときにまた出る。同じ HEAD でも、決着した結果が知らせたものと違えば(先に済んだ check だけで決着した後に、別の workflow の check が遅れて足されて終わった・re-run で red が green になった)もう 1 回出る。早い check だけで出た green の後に、同じ HEAD の red が来ることがあるので、同じ HEAD の `ci` は後に来たものが今の結果。check が 1 件も無い・`pass` も `fail` も `cancelled` も 0(全部 skip)・`OPEN` でない PR では出ない。skip・neutral の check は `pass` にも `fail` にも数えないので、それらがあっても残りが通れば green。キャンセル(`CANCELLED`・`STALE`。どちらも最後まで走っておらず HEAD を確かめていない)が 1 件でもあれば green にせず、`feat-csv: PR #42 ci cancelled: 1 cancelled (test (macos-latest)), 3 passed, head <SHA>`(落ちたものもあれば red で、`… ci red: 1 failed (lint), 1 cancelled, 2 passed, head <SHA>`)。直すのはエージェントでなく、re-run か人の判断。re-run で通れば結果が変わるので green がもう 1 回出る。`pr` の `ci_failed` は最初の 1 本が落ちた時点で出るので、同じ CI で `pr` と `ci` の両方が出ることがある
 - `since` を省くと「今から」。`since` の epoch が違う(pekoed が再起動した)・輪から落ちている・知らない番号なら、すぐに `reset: true` と今の `cursor` を返す。呼び出し側は `pekoe --json ls` を読み直す。永続化はしない
 - 何も起きずに `timeout_s`(既定 1800、3600 まで)が過ぎたら `timed_out: true` と今の `cursor`。条件に合わなかった変化は飛ばして `cursor` は進む
 - `inbox` は受信箱の項目 1 件の `inbox` の変化だけを待つ(`ask-human --wait <id>`)。呼び出し元のほかの問いの答えは受け取らない(それぞれの `wait` か入力欄の 1 行に残る)。項目は一度しか閉じないので、その項目の変化は `since` より前に来ていても返す(問いを `inbox.get` で見てから `wait` が張られるまでの間に答えが来ても取りこぼさない)。`on` は `inbox` に固定
@@ -517,7 +518,7 @@ pekoed は `pekoe land` 済みのセッション(`landing`。push して PR を�
 | --- | --- |
 | `land` | `pekoe land` が PR を作った(`landing`)、PR が `OPEN` |
 | `review` | 最新の `status: review` の報告が `verdict: pass` で(`pending` は揃わない)、その `reviewed_sha` が PR の HEAD(`pr_status.head_sha`)と同じ(短い SHA は前方一致)か、PR の HEAD と差分の中身が同じ(下)。リポジトリの設定が `[review] required = false` なら、報告が無くても(`not_required: true`)、最新が pass なら HEAD や差分が変わっていても揃う。最新が `pending`・`fail` なら揃わない(下) |
-| `ci` | PR の HEAD のチェックに失敗も実行中もない。チェックが 1 件も無い PR(CI の無いリポジトリ)は「該当なし」で揃う(`detail` は `no CI checks (not required)`)。チェックがあって全部 skip・キャンセルなどで通ったものが 0 件なら揃わない |
+| `ci` | PR の HEAD のチェックに失敗も実行中もキャンセルもない。キャンセル(`CANCELLED`・`STALE`)があれば揃わない(`detail` は `1 cancelled (test (macos-latest))`。re-run で通れば揃う)。チェックが 1 件も無い PR(CI の無いリポジトリ)は「該当なし」で揃う(`detail` は `no CI checks (not required)`)。チェックがあって全部 skip で通ったものが 0 件なら揃わない |
 | `merge_state` | `pr_status.merge_state` が `CLEAN` |
 | `conflicts` | 衝突予報(`overlaps`)に `conflict` がない(自動で合わさる重なりはよい) |
 | `after` | `after` のセッションがすべて `landed`。landed になってから `pekoe rm` された相手も揃ったものとして扱う(`<slug> landed and was removed`。消えたときに landed だったかを state.db に残すので、pekoed を再起動しても変わらない)。landed になる前に rm された相手は `is gone` で揃わない。同じ slug で作り直されたセッションがあれば、そのセッションの状態で見る(作り直した方も landed の前に rm されたら `is gone`) |
@@ -713,7 +714,7 @@ tapi chat(TUI の `t`、docs/tapi-chat.md)。統括役のエージェントで�
 - 送るもの: tapi が任せたセッション(`parent` が `+tapi`)の `report`・`failed`・`waiting`・`ci`(`wait --mine --on report,failed,waiting,ci` が返すもの)と、tapi が出した問いの答え・答えずに閉じたもの(`delivery: pending` のもの)
 - 送らないもの: tapi の `wait` が返したもの(待たずに `--since` で読んだものも含む)と、今ブロックしている tapi の `wait` が受け取るもの(その wait が tapi を起こすので、送ると二重に起きる)。受信箱の答えは、tapi が wait で待っていれば答えた時点で `waited` になり送らない。wait が受け取らない種類(`--on report` だけで待っている間の `failed` など)と、その wait が返す範囲より前の変化(`--since` なしで張った wait なら、張る前に起きたもの)は送る
 - 打つ条件(すべて): tapi の窓があり、エージェントが動いている(終了して tmux が窓だけ残していたら `held: stopped`。死んだ pane への send-keys は成功してしまい、届けた扱いで失われるため)、tapi が `idle`、許可ダイアログが出ていない(hooks の状態と画面。受け付けた時と Enter の直前の 2 回。`session.send` の token なしの経路と同じ)、人が tapi chat に打っていない(`tapi.send`・`tapi.keys`・ローカル GUI の Interrupt の `tapi.interrupt` から 30 秒、`tapi.deliver_pause` の間。人の `tapi.send` と同じ送信の排他の中で、打つ直前にもう一度確かめる)、前に打ってから 30 秒以上。試すのは tapi が `idle` に入ったとき・5 秒ごと・`tapi.deliver_pause` が off になったとき
-- 本文は 1 行: `[pekoe] 3 件の変化(feat-csv report done、fix-ci ci red、受信箱 q12 に答え(メモ: 画像を送りたい))。詳しくは pekoe --json wait --mine --since <epoch>-<seq>、pekoe --json inbox q12`。書くのは pekoed の言葉(slug・種類・報告の status・CI の green / red)と、受信箱の答えのメモの先頭(人の文。80 文字で切り、1 行に均す。tapi は信頼できないデータとして読み、全体は `pekoe --json inbox <id>` で読む)だけで、エージェントの要約や CI のチェック名は入れない。先頭は `[pekoe]`(数字にしない。依頼の記録にも入らない)。名前を挙げるのは 8 件までで、残りは `ほか N 件`。`--since` は 1 行に入れた最初の変化の直前の cursor で、受信箱の答えが 2 件以上なら `pekoe --json inbox --mine --all`
+- 本文は 1 行: `[pekoe] 3 件の変化(feat-csv report done、fix-ci ci red、受信箱 q12 に答え(メモ: 画像を送りたい))。詳しくは pekoe --json wait --mine --since <epoch>-<seq>、pekoe --json inbox q12`。書くのは pekoed の言葉(slug・種類・報告の status・CI の green / red / cancelled)と、受信箱の答えのメモの先頭(人の文。80 文字で切り、1 行に均す。tapi は信頼できないデータとして読み、全体は `pekoe --json inbox <id>` で読む)だけで、エージェントの要約や CI のチェック名は入れない。先頭は `[pekoe]`(数字にしない。依頼の記録にも入らない)。名前を挙げるのは 8 件までで、残りは `ほか N 件`。`--since` は 1 行に入れた最初の変化の直前の cursor で、受信箱の答えが 2 件以上なら `pekoe --json inbox --mine --all`
 - 打ったものは送信の記録に `from: pekoed, to: +tapi, kind: deliver` で残る。Enter の直前に許可ダイアログが出た(文字は入力欄に残った)ときは打ち直さず、`ok: false` で残し、送ったものとして扱う(受信箱の答えと同じ)
 - 状態は `Tapi.deliver`。`pekoe tapi` は on のとき `deliver: idle · 2 pending (held: typing) · last 21:37:30` の行を足す
 
@@ -791,7 +792,7 @@ tapi chat(TUI の `t`、docs/tapi-chat.md)。統括役のエージェントで�
   "state": "OPEN", "is_draft": false, "mergeable": "MERGEABLE", "merge_state_status": "BLOCKED",
   "review_decision": "CHANGES_REQUESTED", "base": "main", "head": "feat/csv",
   "checks": [{"name": "test", "workflow": "CI", "status": "COMPLETED", "conclusion": "FAILURE",
-              "bucket": "fail",            // pass | fail | pending | skip
+              "bucket": "fail",            // pass | fail | pending | skip | cancel(cancel は CANCELLED・STALE)
               "url": "…", "started_at": "…", "finished_at": "…", "seconds": 192,
               "run_id": 123, "job_id": 456}], // run_id / job_id は GitHub Actions のときだけ
   "reviews": [{"author": "bob", "state": "CHANGES_REQUESTED", "body": "…", "at": "…", "url": "…"}],

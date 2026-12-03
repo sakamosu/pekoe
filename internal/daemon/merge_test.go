@@ -172,7 +172,7 @@ func TestMergeEvidenceNoCI(t *testing.T) {
 	if its := mergeItems(t, d, "open"); len(its) != 1 || its[0].Kind != "approve" {
 		t.Fatalf("items: %+v", its)
 	}
-	// checks there but every one skipped or cancelled: not "no CI", not met
+	// checks there but every one skipped: not "no CI", not met
 	d.update("main", func(x *state.Session) { c := *x.PRStatus; c.Skip = 2; x.PRStatus = &c })
 	if c := mergeCheckOf(t, d); c.Ready || strings.Join(c.Missing, ",") != "ci" {
 		t.Fatalf("all skipped: %+v", c)
@@ -495,5 +495,45 @@ func TestMergeCheckLogged(t *testing.T) {
 	}
 	if !strings.Contains(out, "evidence ready") || !strings.Contains(out, "not ready: ci: 1 pending") {
 		t.Fatalf("log:\n%s", out)
+	}
+}
+
+// A cancelled check (the job never ran: no runner) keeps ci unmet, naming
+// it, and no merge item is made; skipped ones don't (a conditional job not
+// needed is normal).
+func TestMergeEvidenceCiCancelled(t *testing.T) {
+	checks := func(last string) *state.PRStatus {
+		st := (&PRView{State: "OPEN", HeadSHA: mergeHead, MergeState: "CLEAN", Checks: []PRCheck{
+			{Name: "lint", Conclusion: "SUCCESS"}, {Name: "test (ubuntu-latest)", Conclusion: "SUCCESS"}, {Name: "vet", Conclusion: "SUCCESS"},
+			{Name: "test (macos-latest)", Conclusion: last},
+		}}).withBuckets().Summary()
+		return st
+	}
+	d, _ := mergeSetup(t)
+	d.update("main", func(x *state.Session) { x.PRStatus = checks("CANCELLED") })
+	c := mergeCheckOf(t, d)
+	if c.Ready || strings.Join(c.Missing, ",") != "ci" {
+		t.Fatalf("one cancelled, three passed: %+v", c)
+	}
+	for _, x := range c.Conds {
+		if x.Name == "ci" && (!strings.Contains(x.Detail, "1 cancelled") || !strings.Contains(x.Detail, "test (macos-latest)")) {
+			t.Fatalf("ci: %+v", x)
+		}
+	}
+	d.checkMerges()
+	if its := mergeItems(t, d, "all"); len(its) != 0 {
+		t.Fatalf("made: %+v", its)
+	}
+	// the web's flow: the CI step is not done (nor failed), and says why
+	for _, x := range mainFlow(t, d).Steps {
+		if x.Name == "ci" && (x.Status != stepTodo || x.Detail != "1 cancelled (test (macos-latest)), 3 passed") {
+			t.Fatalf("web ci step: %+v", x)
+		}
+	}
+
+	d, _ = mergeSetup(t)
+	d.update("main", func(x *state.Session) { x.PRStatus = checks("SKIPPED") })
+	if c := mergeCheckOf(t, d); !c.Ready {
+		t.Fatalf("one skipped, three passed: %+v", c)
 	}
 }

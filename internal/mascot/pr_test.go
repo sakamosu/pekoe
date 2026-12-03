@@ -23,6 +23,7 @@ func TestPRDiff(t *testing.T) {
 		{"same failure polled again", open(PR{Pass: 1, Fail: 2}), open(PR{Pass: 1, Fail: 2}), nil},
 		{"another PR number", open(PR{Pending: 1}), &PR{Number: 43, State: "OPEN", Pass: 3}, nil},
 		{"ci passed", open(PR{Pending: 2, Pass: 1}), open(PR{Pass: 3}), []PREvent{PRCIPassed}},
+		{"a check cancelled: not passed", open(PR{Pending: 2, Pass: 1}), open(PR{Pass: 3, Cancelled: 1}), nil},
 		{"more green checks: still green", open(PR{Pass: 3}), open(PR{Pass: 4}), nil},
 		{"ci failed", open(PR{Pending: 2}), open(PR{Pass: 1, Fail: 1}), []PREvent{PRCIFailed}},
 		{"one more failure: already red", open(PR{Fail: 1, Pending: 1}), open(PR{Fail: 2}), nil},
