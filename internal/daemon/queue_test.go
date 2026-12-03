@@ -34,8 +34,12 @@ func waitState(t *testing.T, d *Daemon, slug string, st ...state.State) state.Se
 	}
 }
 
-// changeKinds are the wait changes of slug so far, in order.
+// changeKinds are the wait changes of slug so far, in order. update
+// records the changes after it lets go of mu, still under evMu: taking
+// evMu first waits for the update whose state waitState saw to record them.
 func changeKinds(d *Daemon, slug string) []string {
+	d.evMu.Lock()
+	d.evMu.Unlock()
 	d.changes.mu.Lock()
 	defer d.changes.mu.Unlock()
 	var out []string
