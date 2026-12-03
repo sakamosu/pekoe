@@ -727,6 +727,12 @@ func (d *Daemon) baseCommit(s *state.Session, since int) (sha, label string) {
 	if _, mb, base, ok := baseRef(s); ok {
 		return mb, base
 	}
+	return noBase(s)
+}
+
+// noBase is what baseCommit measures from when the base has no merge-base
+// with HEAD: HEAD itself, or the empty tree.
+func noBase(s *state.Session) (sha, label string) {
 	if h, err := gitx.RevParse(s.Path, "HEAD"); err == nil {
 		return h, "HEAD"
 	}

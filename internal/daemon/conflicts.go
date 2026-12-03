@@ -105,16 +105,21 @@ func toSet(xs []string) map[string]bool {
 }
 
 func (d *Daemon) touchSetOf(s *state.Session, read map[string]bool) *touchSet {
-	base, _ := d.baseCommit(s, 0)
+	// baseCommit(s, 0), with the base's ref kept for the moved base: one
+	// merge-base per session and scan
+	ref, base, name, ok := baseRef(s)
+	if !ok {
+		base, _ = noBase(s)
+	}
 	changed, err := gitx.ChangedFiles(s.Path, base)
 	if err != nil {
 		return nil
 	}
 	t := &touchSet{s: s, changed: toSet(changed), committed: map[string]bool{}, read: read}
-	if ref, mb, name, ok := baseRef(s); ok {
+	if ok {
 		t.baseName = name
-		if tip, err := gitx.RevParse(s.Path, ref); err == nil && tip != mb {
-			t.moved = toSet(d.baseMoved(s.Path, mb, tip))
+		if tip, err := gitx.RevParse(s.Path, ref); err == nil && tip != base {
+			t.moved = toSet(d.baseMoved(s.Path, base, tip))
 		}
 	}
 	if head, err := gitx.RevParse(s.Path, "HEAD"); err == nil {
@@ -560,9 +565,9 @@ func (d *Daemon) refreshBaseAfterLand(s *state.Session) {
 	if base == "" {
 		base = gitx.DefaultBase(s.RepoDir)
 	}
-	d.stopping.Add(1) // tests and shutdown wait for it, as for a Stop
+	d.landFetches.Add(1) // tests wait for it; shutdown does not (a fetch is safe to cut off)
 	go func() {
-		defer d.stopping.Add(-1)
+		defer d.landFetches.Done()
 		if _, err := fetchBaseRef(context.Background(), s.RepoDir, base); err != nil {
 			// no origin: land moved the local base itself, which the next
 			// scan sees anyway

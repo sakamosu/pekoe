@@ -231,7 +231,14 @@ func setup(t *testing.T) (*Daemon, *fakeEngine, string) {
 	// a merge on a person's answer goes on after it says merged (it reads
 	// the PR once more): waited for, or that read runs the next test's gh
 	// (PATH is per test) and writes to a closed DB
-	t.Cleanup(func() { waitHooksDone(t, d); waitCreations(t, d); d.merging.Wait(); d.DB.Close(); d.releaseLock() })
+	t.Cleanup(func() {
+		waitHooksDone(t, d)
+		waitCreations(t, d)
+		d.merging.Wait()
+		d.landFetches.Wait()
+		d.DB.Close()
+		d.releaseLock()
+	})
 	return d, fe, repo
 }
 
