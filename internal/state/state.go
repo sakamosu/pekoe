@@ -344,6 +344,9 @@ func Open(path string) (*DB, error) {
 	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS usage_ids_path ON usage_ids(slug, born, path)`); err != nil {
 		return nil, fmt.Errorf("init schema: %w", err)
 	}
+	if err := renamePeerKinds(db); err != nil {
+		return nil, fmt.Errorf("init schema: peer_log: %w", err)
+	}
 	return &DB{db: db}, nil
 }
 

@@ -135,8 +135,8 @@ func printPeerLog(s state.PeerLogSummary) {
 	dim := func(x string) string { return th.FG(theme.Dim, x) }
 	fmt.Printf("%s\n", dim("since "+s.Since.Local().Format("2006-01-02 15:04")))
 	fmt.Printf("relations  %s %d · %s %d · %s %d · %s %d\n",
-		dim(state.PeerWriteRead), s.Kinds[state.PeerWriteRead], dim(state.PeerBaseRead), s.Kinds[state.PeerBaseRead],
-		dim(state.PeerBaseWrite), s.Kinds[state.PeerBaseWrite], dim(state.PeerConflict), s.Kinds[state.PeerConflict])
+		dim(state.PeerReadPeer), s.Kinds[state.PeerReadPeer], dim(state.PeerReadBase), s.Kinds[state.PeerReadBase],
+		dim(state.PeerWriteBase), s.Kinds[state.PeerWriteBase], dim(state.PeerConflict), s.Kinds[state.PeerConflict])
 	l := s.Lands
 	fmt.Printf("lands      %s %d · %s %d · %s %d · %s %d\n", dim("ok"), l.OK, dim("rebase conflict"), l.Rebase, dim("tests failed"), l.Test, dim("other"), l.Other)
 	if len(s.Files) > 0 {

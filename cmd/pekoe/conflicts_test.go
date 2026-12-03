@@ -62,7 +62,7 @@ func TestConflictsLog(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	fd := startFakeDaemon(t)
 	fd.results = map[string]any{"conflicts.log": state.PeerLogSummary{
-		Kinds: map[string]int{state.PeerWriteRead: 3, state.PeerBaseRead: 1},
+		Kinds: map[string]int{state.PeerReadPeer: 3, state.PeerReadBase: 1},
 		Files: []state.Count{{Name: "internal/tips/tips.toml", N: 3}, {Name: "f.txt", N: 1}},
 		Days:  []state.Count{{Name: "2026-12-03", N: 4}},
 		Lands: state.LandSummary{OK: 2, Test: 1},
@@ -73,7 +73,7 @@ func TestConflictsLog(t *testing.T) {
 	if p["days"] != float64(7) {
 		t.Fatalf("params: %v", p)
 	}
-	for _, want := range []string{"write_read 3", "base_read 1", "conflict 0", "ok 2", "tests failed 1", "3  internal/tips/tips.toml", "2026-12-03  4"} {
+	for _, want := range []string{"read_peer 3", "read_base 1", "conflict 0", "ok 2", "tests failed 1", "3  internal/tips/tips.toml", "2026-12-03  4"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in:\n%s", want, out)
 		}

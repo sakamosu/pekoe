@@ -8,17 +8,51 @@ package state
 // them.
 
 import (
+	"database/sql"
 	"sort"
 	"time"
 )
 
 // Kinds of PeerRelation.
 const (
-	PeerWriteRead = "write_read" // reader read a file another open session changes
-	PeerBaseRead  = "base_read"  // reader read a file the base changed since reader branched
-	PeerBaseWrite = "base_write" // reader changes a file the base changed since reader branched
+	PeerReadPeer  = "read_peer"  // reader read a file another open session changes
+	PeerReadBase  = "read_base"  // reader read a file the base changed since reader branched
+	PeerWriteBase = "write_base" // reader changes a file the base changed since reader branched
 	PeerConflict  = "conflict"   // committed changes of reader and peer do not merge
 )
+
+// oldPeerKinds are the names stage 0 (PR #361) first wrote: old -> new.
+// Open renames the rows that still carry them.
+var oldPeerKinds = [][2]string{
+	{"write_read", PeerReadPeer},
+	{"base_read", PeerReadBase},
+	{"base_write", PeerWriteBase},
+}
+
+// renamePeerKinds renames the old kinds in peer_log. A row whose new name
+// is there already for the same (reader, reader_born, peer, file) is the
+// same relation recorded twice: the old row goes, and the kept one takes
+// the earlier time.
+func renamePeerKinds(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, k := range oldPeerKinds {
+		if _, err := tx.Exec(`UPDATE peer_log SET at = (SELECT min(o.at) FROM peer_log o WHERE o.kind = ? AND o.reader = peer_log.reader AND o.reader_born = peer_log.reader_born AND o.peer = peer_log.peer AND o.file = peer_log.file)
+			WHERE kind = ? AND EXISTS (SELECT 1 FROM peer_log o WHERE o.kind = ? AND o.reader = peer_log.reader AND o.reader_born = peer_log.reader_born AND o.peer = peer_log.peer AND o.file = peer_log.file AND o.at < peer_log.at)`, k[0], k[1], k[0]); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE OR IGNORE peer_log SET kind = ? WHERE kind = ?`, k[1], k[0]); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM peer_log WHERE kind = ?`, k[0]); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
 
 // PeerRelation is one row of peer_log.
 type PeerRelation struct {
