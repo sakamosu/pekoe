@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -288,8 +289,30 @@ type WorktreeInfo struct {
 	Bare   bool   `json:"bare"`
 }
 
+// worktreesRetry: the waits before Worktrees reads the list again.
+var worktreesRetry = []time.Duration{10 * time.Millisecond, 30 * time.Millisecond, 100 * time.Millisecond, 300 * time.Millisecond}
+
+// worktreesSleep waits between the reads (a test finishes the half-written
+// directory in it).
+var worktreesSleep = time.Sleep
+
+// Worktrees lists the repository's worktrees. git worktree list reads every
+// linked worktree's admin directory (.git/worktrees/<name>/), and a git
+// worktree add running at the same time (session.new's runNew, or the user's
+// own) writes one file by file: when the list comes between a file's creation
+// and its write, git dies ("fatal: failed to read .git/worktrees/x/commondir:
+// Success"). Such a failure names an admin directory and passes in a moment,
+// so it is read again a few times before it is returned.
 func Worktrees(dir string) ([]WorktreeInfo, error) {
 	out, err := Run(dir, "worktree", "list", "--porcelain")
+	for _, wait := range worktreesRetry {
+		var ge *Error
+		if err == nil || !errors.As(err, &ge) || !strings.Contains(ge.Stderr, "worktrees/") {
+			break
+		}
+		worktreesSleep(wait)
+		out, err = Run(dir, "worktree", "list", "--porcelain")
+	}
 	if err != nil {
 		return nil, err
 	}
