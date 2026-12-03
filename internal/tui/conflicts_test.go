@@ -146,3 +146,52 @@ func TestChangesShowPeersAndLandForecast(t *testing.T) {
 		t.Fatalf("clean notes: %+v", notes)
 	}
 }
+
+// staleLine counts, per peer, the files the session read (or changes) that
+// changed there; a base that moved says so. Dim, with no warning icon.
+func TestStaleLine(t *testing.T) {
+	m := forecastModel(t, "truecolor")
+	s := &state.Session{Slug: "feat-a", Stale: []state.StaleRead{
+		{Kind: "session", Peer: "feat-b", Files: []string{"x.go", "y.go"}},
+		{Kind: "base", Peer: "main", Files: []string{"a.go"}, Changed: []string{"b.go"}},
+	}}
+	got := m.staleLine(s)
+	if want := m.th.FG("dim", "read since changed  feat-b 2 · main moved 2"); got != want {
+		t.Fatalf("stale line %q, want %q", got, want)
+	}
+	if strings.Contains(ansi.Strip(got), m.ic.Warning) {
+		t.Fatalf("warning icon in %q", got)
+	}
+	if got := m.staleLine(&state.Session{Slug: "feat-c"}); got != "" {
+		t.Fatalf("no stale, line %q", got)
+	}
+
+	// under Changes: below the forecast line, or alone without one
+	mn := forecastModel(t, "none")
+	if f := mn.changesFooter(&state.Session{Stale: s.Stale}); ansi.Strip(f) != "read since changed  feat-b 2 · main moved 2" {
+		t.Fatalf("footer without overlaps: %q", f)
+	}
+	mn.sessions[0].Stale = s.Stale
+	mn.sel = 0
+	mn.changes = []change{{Status: "M", Path: "src/api.ts"}}
+	mn.changesOf = "feat-a"
+	mn.focus = pThird
+	lines := strings.Split(ansi.Strip(mn.View()), "\n")
+	at := func(sub string) int {
+		for i, l := range lines {
+			if strings.Contains(l, sub) {
+				return i
+			}
+		}
+		t.Fatalf("no line with %q in:\n%s", sub, strings.Join(lines, "\n"))
+		return -1
+	}
+	if f, r := at("feat-b conflict"), at("read since changed  feat-b 2 · main moved 2"); r != f+1 {
+		t.Fatalf("forecast at line %d, stale at %d", f, r)
+	}
+	for i, l := range lines {
+		if w(l) != mn.width {
+			t.Fatalf("line %d width %d", i, w(l))
+		}
+	}
+}

@@ -176,6 +176,9 @@ func (m *model) leftHeights(width, height int) []int {
 	for i, p := range panels {
 		if p.n == exp {
 			need := p.min + 3
+			if p.n == pThird {
+				need += m.thirdFooterLines() - 1 // Changes' footer may take two lines (forecast, stale)
+			}
 			if heights[i] > need && exp != pSessions {
 				extra := heights[i] - need
 				heights[i] = need
@@ -403,6 +406,14 @@ func (m *model) secondCount() int {
 		return len(m.tabs) + 1
 	}
 	return len(m.worktrees)
+}
+
+// thirdFooterLines is how many lines the footer of [3] takes (at least 1).
+func (m *model) thirdFooterLines() int {
+	if m.sub3 == 1 {
+		return 1
+	}
+	return max(strings.Count(m.changesFooter(m.current()), "\n")+1, 1)
 }
 
 func (m *model) thirdCount() int {
