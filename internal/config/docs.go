@@ -82,6 +82,7 @@ var KeyDocs = map[string]string{
 	"agents.*.sandbox": "pass pekoe's sandbox settings (--settings) to Claude Code; other agents get none",
 	"agents.*.model":   "passed as --model on every start (Claude Code only); unset follows ~/.claude/settings.json",
 	"agents.*.effort":  "passed as --effort: low | medium | high | xhigh | max (Claude Code only)",
+	"agents.*.trust":   "pass the worktree as a trusted folder on every start (-c, Codex only; may raise Codex's default permissions)",
 
 	"review.surface":  "nvim | tui",
 	"ports.base":      "first port of the port ledger",
