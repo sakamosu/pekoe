@@ -85,7 +85,7 @@ docs = ["docs/commands.md"]
 [[tip]]
 id = "conflicts-reads"
 short = "読んだファイルが他所で変わると Changes の下に出る"
-detail = "Read で読んだファイルを別のセッションや動いた base が変えたら、参考として dim の行に出る。pekoe conflicts --reads で一覧。関門にも ⚠ の数にも入らず、順番を決める材料。"
+detail = "Read や Bash の cat・grep などで読んだファイルを別のセッションや動いた base が変えたら、参考として dim の行に出る。pekoe conflicts --reads で一覧。関門にも ⚠ の数にも入らず、順番を決める材料。"
 keys = ["pekoe conflicts", "--reads"]
 docs = ["docs/commands.md"]
 

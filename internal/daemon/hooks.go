@@ -412,8 +412,8 @@ func (d *Daemon) hEvent(p eventP) (any, error) {
 			go d.refreshDiffstat(slug)
 			d.kickConflicts()
 		}
-		if hp.ToolName == "Read" {
-			d.noteRead(slug, hp.ToolInput) // conflicts.go: what the session read
+		if hp.ToolName == "Read" || hp.ToolName == "Bash" {
+			d.noteRead(slug, hp.ToolName, hp.ToolInput, hp.Cwd) // conflicts.go: what the session read
 		}
 		go d.readTokens(slug, hp.TranscriptPath)
 		go d.noteTranscript(slug, hp.TranscriptPath)

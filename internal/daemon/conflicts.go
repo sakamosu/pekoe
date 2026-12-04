@@ -8,8 +8,9 @@ package daemon
 // touches no worktree, index or ref, to tell "auto-merges" from "conflicts".
 //
 // For reference only (Peer Awareness, stage 0), the scan also finds what a
-// session read that changed elsewhere: files it read (the Read tool, seen
-// by PostToolUse) that another open session changes, and files it read or
+// session read that changed elsewhere: files it read (the Read tool, and
+// files a Bash command line named to cat, sed -n, grep …; seen by
+// PostToolUse) that another open session changes, and files it read or
 // changes that its base changed since it branched (the base moved). These
 // go on Session.Stale and on conflicts.list with reads, never on Overlaps,
 // the ⚠N or merge evidence. Each relation is recorded once in peer_log.
@@ -502,10 +503,30 @@ func readOf(name string, input json.RawMessage, root string) string {
 	return filepath.ToSlash(rel)
 }
 
-// noteRead adds the file the session's Read read (PostToolUse) to its read
-// set, up to maxReads files. The path is resolved outside d.mu (realpath
-// reads the file system); under it, only the map.
-func (d *Daemon) noteRead(slug string, input json.RawMessage) {
+// toolReads is the files a successful tool call read, relative to the
+// worktree root: the Read tool's file (readOf), or what a Bash command
+// line read with cat, sed -n, grep … (bashReads; cwd is the hook's).
+func toolReads(name string, input json.RawMessage, cwd, root string) []string {
+	switch name {
+	case "Read":
+		if rel := readOf(name, input, root); rel != "" {
+			return []string{rel}
+		}
+	case "Bash":
+		var in struct {
+			Command string `json:"command"`
+		}
+		if json.Unmarshal(input, &in) == nil && in.Command != "" {
+			return bashReads(in.Command, cwd, root)
+		}
+	}
+	return nil
+}
+
+// noteRead adds the files the session's Read or Bash read (PostToolUse)
+// to its read set, up to maxReads files. The paths are resolved outside
+// d.mu (realpath and stat read the file system); under it, only the map.
+func (d *Daemon) noteRead(slug, name string, input json.RawMessage, cwd string) {
 	d.mu.Lock()
 	s := d.sessions[slug]
 	root := ""
@@ -513,8 +534,8 @@ func (d *Daemon) noteRead(slug string, input json.RawMessage) {
 		root = s.Path
 	}
 	d.mu.Unlock()
-	rel := readOf("Read", input, root)
-	if rel == "" {
+	rels := toolReads(name, input, cwd, root)
+	if len(rels) == 0 {
 		return
 	}
 	d.mu.Lock()
@@ -523,27 +544,29 @@ func (d *Daemon) noteRead(slug string, input json.RawMessage) {
 		return // removed (or replaced) meanwhile
 	}
 	m := d.cf.read[slug]
-	if m[rel] {
-		return
-	}
-	if len(m) >= maxReads {
-		if !d.cf.readFull[slug] {
-			if d.cf.readFull == nil {
-				d.cf.readFull = map[string]bool{}
+	for _, rel := range rels {
+		if m[rel] {
+			continue
+		}
+		if len(m) >= maxReads {
+			if !d.cf.readFull[slug] {
+				if d.cf.readFull == nil {
+					d.cf.readFull = map[string]bool{}
+				}
+				d.cf.readFull[slug] = true
+				log.Printf("conflicts: %s read %d files; later reads are not counted", slug, maxReads)
 			}
-			d.cf.readFull[slug] = true
-			log.Printf("conflicts: %s read %d files; later reads are not counted", slug, maxReads)
+			return
 		}
-		return
-	}
-	if m == nil {
-		if d.cf.read == nil {
-			d.cf.read = map[string]map[string]bool{}
+		if m == nil {
+			if d.cf.read == nil {
+				d.cf.read = map[string]map[string]bool{}
+			}
+			m = map[string]bool{}
+			d.cf.read[slug] = m
 		}
-		m = map[string]bool{}
-		d.cf.read[slug] = m
+		m[rel] = true
 	}
-	m[rel] = true
 }
 
 // dropReadsLocked forgets the session's read set (removed or landed).

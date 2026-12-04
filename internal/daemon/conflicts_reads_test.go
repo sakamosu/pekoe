@@ -264,7 +264,7 @@ func TestReadSetDroppedAndCapped(t *testing.T) {
 	b := d.sessions["b"]
 	d.mu.Unlock()
 	for i := range maxReads {
-		d.noteRead("b", json.RawMessage(fmt.Sprintf(`{"file_path":%q}`, filepath.Join(b.Path, fmt.Sprintf("f%d.txt", i)))))
+		d.noteRead("b", "Read", json.RawMessage(fmt.Sprintf(`{"file_path":%q}`, filepath.Join(b.Path, fmt.Sprintf("f%d.txt", i)))), "")
 	}
 	readEvent(t, d, "b", filepath.Join(b.Path, "one-more.txt"))
 	got := readsOf(d, "b")
