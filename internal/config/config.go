@@ -165,6 +165,11 @@ type Agent struct {
 	// /model in any session rewrites. Ignored for other agents.
 	Model  string `toml:"model"`  // "claude-opus-5-5", or an alias such as "opus"
 	Effort string `toml:"effort"` // low | medium | high | xhigh | max
+	// Trust: Codex agents are started with their worktree as a trusted
+	// folder (-c projects={"<worktree>"={trust_level="trusted"}}), for that
+	// start only, so Codex does not ask first. Default true; ignored for
+	// other agents.
+	Trust *bool `toml:"trust"`
 }
 
 // Efforts are the levels --effort takes.
@@ -210,6 +215,15 @@ func (a Agent) ModelArgs(model, effort string) []string {
 
 // SandboxOn: unset means on.
 func (a Agent) SandboxOn() bool { return a.Sandbox == nil || *a.Sandbox }
+
+// IsCodex: the command starts Codex (the worktree's trust only goes to it).
+func IsCodex(command string) bool {
+	f := strings.Fields(command)
+	return len(f) > 0 && filepath.Base(f[0]) == "codex"
+}
+
+// TrustOn: a Codex agent gets its worktree as a trusted folder on start.
+func (a Agent) TrustOn() bool { return IsCodex(a.Command) && (a.Trust == nil || *a.Trust) }
 
 type Theme struct {
 	Mode  string `toml:"mode"`  // truecolor | ansi | none | auto
@@ -699,6 +713,9 @@ func ParseGlobal(b []byte) (*Global, error) {
 		}
 		if v.Effort != "" {
 			d.Effort = v.Effort
+		}
+		if v.Trust != nil {
+			d.Trust = v.Trust
 		}
 		agents[k] = d
 	}

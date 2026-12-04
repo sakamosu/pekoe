@@ -84,6 +84,28 @@ func TestAgentModel(t *testing.T) {
 	}
 }
 
+// [agents.*] trust merges over the defaults: on for Codex unless set to
+// false, never for other agents.
+func TestAgentTrust(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("PEKOE_HOME", root)
+	os.MkdirAll(filepath.Join(root, "config"), 0o755)
+	os.WriteFile(filepath.Join(root, "config", "config.toml"), []byte("[agents.codex]\ntrust = false\n[agents.codex-raw]\ncommand = \"/opt/bin/codex --search\"\n[agents.claude]\ntrust = true\n"), 0o644)
+	g, err := LoadGlobal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := g.Agents["codex"]; a.Command != "codex" || a.TrustOn() {
+		t.Fatalf("codex trust = false: %+v", a)
+	}
+	if !g.Agents["codex-raw"].TrustOn() || !DefaultAgents()["codex"].TrustOn() {
+		t.Fatal("codex is trusted by default")
+	}
+	if g.Agents["claude"].TrustOn() || g.Agents["opencode"].TrustOn() {
+		t.Fatal("trust went to an agent other than Codex")
+	}
+}
+
 // Values put into a shell command line are passed as one literal word, and
 // plain values stay as they were.
 func TestExpandShell(t *testing.T) {

@@ -132,6 +132,7 @@ func (d *Daemon) spawnAgent(slug, prompt, resume string, w, h int) error {
 	// before the prompt's "--": every way an agent starts (new, open,
 	// restart, resume after a daemon restart) comes through here
 	cmd = withModel(cmd, ag, s.Model, s.Effort)
+	cmd = withTrust(cmd, ag, s.Path)
 	if cmd, err = d.withAgentSandbox(slug, cmd, ag.SandboxOn(), []string{s.RepoDir}, nil); err != nil {
 		return err
 	}
@@ -331,6 +332,44 @@ func (d *Daemon) hRestart(p restartP) (any, error) {
 		return nil, err
 	}
 	return d.snapshot(p.Slug)
+}
+
+// withTrust hands a Codex agent its worktree as a trusted folder for this
+// start only (-c projects={…}; ~/.codex/config.toml is not written), so
+// Codex does not open on its trust prompt, which would swallow the first
+// prompt given as an argument. Every worktree has a new path, so Codex
+// never remembers one. Only a person creates a Codex session (session.new
+// without a token refuses agents without a sandbox): that is the trust
+// passed on. Codex compares the resolved path, so symlinks are resolved.
+// The dotted form (-c 'projects."<path>".trust_level=…') has no effect in
+// codex-cli 0.174.0; the inline table adds to the configured projects.
+func withTrust(cmd string, ag config.Agent, dir string) string {
+	if !ag.TrustOn() || !config.IsCodex(cmd) || dir == "" {
+		return cmd
+	}
+	if r, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = r
+	}
+	return cmd + " -c " + shellQuote("projects={"+tomlString(dir)+"={trust_level=\"trusted\"}}")
+}
+
+// tomlString is s as a TOML basic string.
+func tomlString(s string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range s {
+		switch {
+		case r == '"' || r == '\\':
+			b.WriteByte('\\')
+			b.WriteRune(r)
+		case r < 0x20 || r == 0x7f:
+			fmt.Fprintf(&b, "\\u%04X", r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
 }
 
 // withModel pins a Claude Code agent's model and effort (--model,
