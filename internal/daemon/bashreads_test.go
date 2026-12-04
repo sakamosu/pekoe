@@ -169,7 +169,7 @@ func TestBashReadRelation(t *testing.T) {
 		t.Fatalf("stale: %+v", a.Stale)
 	}
 	sum := call[state.PeerLogSummary](t, d, "conflicts.log", map[string]any{"days": 7})
-	if sum.Kinds[state.PeerWriteRead] != 1 || !reflect.DeepEqual(sum.Files, []state.Count{{Name: "f.txt", N: 1}}) {
+	if sum.Kinds[state.PeerReadPeer] != 1 || !reflect.DeepEqual(sum.Files, []state.Count{{Name: "f.txt", N: 1}}) {
 		t.Fatalf("peer log: %+v", sum)
 	}
 }
