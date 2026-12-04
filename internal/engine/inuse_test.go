@@ -112,7 +112,13 @@ func TestInUseRealProcesses(t *testing.T) {
 	daemon.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	start(daemon)
 	r := inUseRule{slug: "x", socket: "/nowhere", dir: wt}
-	var got []proc
+	// until the answer settles: script(1)'s sh has a terminal and works in
+	// the worktree too for the moment between its cd and its exec of
+	// sleep (a fast machine, such as CI's, reads it then), so the first
+	// thing found is not the answer. What is wrongly found (the setsid
+	// sleep, the one elsewhere) stays, and fails at the deadline.
+	want := []string{"sleep 61"}
+	var cmds []string
 	for end := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
 		procs, err := listProcs()
 		if err != nil {
@@ -122,18 +128,19 @@ func TestInUseRealProcesses(t *testing.T) {
 		if err != nil {
 			t.Skipf("ps: %v", err)
 		}
-		if got, err = r.pick(procs, ttys, procEnv, procCwdsChecked); err != nil {
+		got, err := r.pick(procs, ttys, procEnv, procCwdsChecked)
+		if err != nil {
 			t.Fatal(err)
 		}
-		if len(got) > 0 || time.Now().After(end) {
+		cmds = cmds[:0]
+		for _, p := range got {
+			cmds = append(cmds, p.cmd)
+		}
+		if reflect.DeepEqual(cmds, want) || time.Now().After(end) {
 			break
 		}
 	}
-	var cmds []string
-	for _, p := range got {
-		cmds = append(cmds, p.cmd)
-	}
-	if !reflect.DeepEqual(cmds, []string{"sleep 61"}) {
+	if !reflect.DeepEqual(cmds, want) {
 		t.Fatalf("found %q, want only the sleep with a terminal in the worktree", cmds)
 	}
 }
