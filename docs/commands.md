@@ -12,7 +12,7 @@ README の「[コマンド](../README.ja.md#コマンド)」の詳しい版で�
 | `pekoe ls [--all\|--repo R]` | セッションの一覧と状態を表示します。リポジトリの中ではそのリポジトリの分だけ、外ではすべてを表示します |
 | `pekoe issues [--repo R] [--all\|--label L] [--refresh]` | GitHub の open issue を表示します(既定は自分が担当のもの)。セッションがあれば、状態とブランチを添えます |
 | `pekoe issues <N> [--repo R]` | issue の本文とコメントを表示します |
-| `pekoe conflicts [--repo R] [--reads]` | 衝突予報です。同じファイルを変更しているセッションの組と、衝突するかどうか(`git merge-tree`)を表示します。`--reads` を付けると、その下に参考として、セッションが読んだ(Read)ファイルのうち、別のセッションが変えているもの(`read`)と、分かれた後に base が変えたもの(`base`)を表示します。マージの関門にも `⚠` の数にも入りません。読んだファイルは pekoed の再起動で空になる近似です |
+| `pekoe conflicts [--repo R] [--reads]` | 衝突予報です。同じファイルを変更しているセッションの組と、衝突するかどうか(`git merge-tree`)を表示します。`--reads` を付けると、その下に参考として、セッションが読んだ(Read ツール、Bash の `cat`・`sed -n`・`head`・`grep`・`rg` など)ファイルのうち、別のセッションが変えているもの(`read`)と、分かれた後に base が変えたもの(`base`)を表示します。マージの関門にも `⚠` の数にも入りません。読んだファイルは pekoed の再起動で空になる近似です |
 | `pekoe conflicts --log [--days N] [--repo R]` | 上の関係(読み・書きの重なり・動いた base・衝突)が初めて現れた件数を、種類ごと・ファイルごと(多い順)・日ごとに表示します。`pekoe land` が通ったか、rebase の衝突・テストの失敗で止まったかも数えます。期間は既定で 14 日です |
 | `pekoe send <slug> <text> [--no-enter]` | pty に文字を送ります(既定で Enter を付けます。`-` で stdin から読みます) |
 | `pekoe review [<slug> \| gh#N [--repo R]]` | レビュー面を開きます。引数なしなら次のレビュー待ちのセッション、`gh#N` ならほかの人の PR です |
