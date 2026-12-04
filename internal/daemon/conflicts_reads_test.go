@@ -216,7 +216,7 @@ func TestPeerLogOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	sum := call[state.PeerLogSummary](t, d, "conflicts.log", map[string]any{"days": 7})
-	if sum.Kinds[state.PeerWriteRead] != 1 || len(sum.Kinds) != 1 {
+	if sum.Kinds[state.PeerReadPeer] != 1 || len(sum.Kinds) != 1 {
 		t.Fatalf("kinds: %+v", sum.Kinds)
 	}
 	if !reflect.DeepEqual(sum.Files, []state.Count{{Name: "f.txt", N: 1}}) {

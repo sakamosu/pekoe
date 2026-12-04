@@ -467,10 +467,10 @@ func (d *Daemon) logRelations(open []*state.Session, pairs, rels []ConflictPair)
 	for _, r := range rels {
 		switch r.Status {
 		case statusRead:
-			put(state.PeerWriteRead, r.A, r.B, r.Files)
+			put(state.PeerReadPeer, r.A, r.B, r.Files)
 		case statusBase:
-			put(state.PeerBaseRead, r.A, r.B, r.Files)
-			put(state.PeerBaseWrite, r.A, r.B, r.Changed)
+			put(state.PeerReadBase, r.A, r.B, r.Files)
+			put(state.PeerWriteBase, r.A, r.B, r.Changed)
 		}
 	}
 }
