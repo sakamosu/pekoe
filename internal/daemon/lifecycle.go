@@ -1083,9 +1083,11 @@ func (d *Daemon) finishLandOf(slug string, merged bool, want *state.Session) err
 	}
 	if merged {
 		d.readMergedHead(s)
-		if why, inUse := d.landHold(s); why != "" {
+		if why, inUse, failed := d.landHold(s); why != "" {
 			d.holdLanding(s, why)
-			d.tellInUse(s, inUse) // inuse.go: only the person can end them
+			if !failed {
+				d.tellInUse(s, inUse) // inuse.go: only the person can end them
+			}
 			return nil
 		}
 	}

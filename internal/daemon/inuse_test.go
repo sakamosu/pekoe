@@ -3,6 +3,7 @@ package daemon
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -115,4 +116,53 @@ func TestLandInUseCannotTell(t *testing.T) {
 		d.watchMerges()
 		waitLanded(t, d, "feat-x")
 	})
+}
+
+// the person answering the item ("they keep running") is not asked again
+// every round while the hold lasts; once the processes go but the landing
+// still waits for something else, the open item is withdrawn.
+func TestLandInUseToldOncePerHold(t *testing.T) {
+	d, _ := landingSetup(t)
+	fe := d.Eng.(*fakeEngine)
+	s := call[state.Session](t, d, "session.get", map[string]any{"slug": "feat-x"})
+	d.setState("feat-x", state.Idle, "")
+	setInUse(fe, s.Path, []engine.Leftover{{PID: 4242, Command: "sh run.sh"}}, nil)
+	poll(d)
+	d.watchMerges()
+	heldLanding(t, d, "feat-x")
+	items := d.inUseItems("feat-x")
+	if len(items) != 1 {
+		t.Fatalf("inbox: %+v", items)
+	}
+	call[any](t, d, "inbox.answer", map[string]any{"id": items[0].ID, "rev": items[0].Rev, "choice": 1})
+	for i := 0; i < 3; i++ {
+		d.watchMerges()
+		heldLanding(t, d, "feat-x")
+	}
+	all := d.inUseItemsIn("feat-x", state.InboxOpen, state.InboxAnswered, state.InboxDismissed, state.InboxWithdrawn)
+	if len(all) != 1 || all[0].Status != state.InboxAnswered {
+		t.Fatalf("asked again after the answer: %+v", all)
+	}
+
+	// a hold for the processes and uncommitted work: once the processes
+	// go, the open item is withdrawn while the landing still waits
+	d2, _ := landingSetup(t)
+	fe2 := d2.Eng.(*fakeEngine)
+	s2 := call[state.Session](t, d2, "session.get", map[string]any{"slug": "feat-x"})
+	d2.setState("feat-x", state.Idle, "")
+	setInUse(fe2, s2.Path, []engine.Leftover{{PID: 4242, Command: "sh run.sh"}}, nil)
+	os.WriteFile(filepath.Join(s2.Path, "wip.txt"), []byte("x\n"), 0o644)
+	poll(d2)
+	d2.watchMerges()
+	heldLanding(t, d2, "feat-x")
+	if n := len(d2.inUseItems("feat-x")); n != 1 {
+		t.Fatalf("open items: %d", n)
+	}
+	setInUse(fe2, s2.Path, nil, nil)
+	d2.watchMerges()
+	x := heldLanding(t, d2, "feat-x")
+	if x.State == state.Landed || !strings.Contains(x.LandHeld, "uncommitted") || strings.Contains(x.LandHeld, "process") {
+		t.Fatalf("held: %+v", x)
+	}
+	waitFor(t, func() bool { return len(d2.inUseItems("feat-x")) == 0 })
 }

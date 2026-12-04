@@ -34,27 +34,28 @@ var inUseOptions = []string{"seen: I'll end them or leave the directory (it land
 // (why "" when nobody, or when the landing removes none). A system that
 // cannot tell lands as before; a check that failed this time holds (the
 // next try asks again).
-func (d *Daemon) worktreeInUse(s *state.Session) (why string, ps []engine.Leftover) {
+// failed: the check failed this time (why says so; ps says nothing).
+func (d *Daemon) worktreeInUse(s *state.Session) (why string, ps []engine.Leftover, failed bool) {
 	if !s.Managed || !paths.UnderWorktrees(s.Path) || d.pathShared(s.Path, s.Slug) {
-		return "", nil
+		return "", nil, false
 	}
 	if _, err := os.Stat(s.Path); err != nil {
-		return "", nil // gone already: nothing to keep
+		return "", nil, false // gone already: nothing to keep
 	}
 	if errors.Is(gitx.CheckWorktreeOf(s.RepoDir, s.Path), gitx.ErrForeignWorktree) {
-		return "", nil
+		return "", nil, false
 	}
 	ps, err := d.Eng.InUse(s.Slug, s.Path)
 	switch {
 	case errors.Is(err, engine.ErrUnsupported):
-		return "", nil
+		return "", nil, false
 	case err != nil:
-		return "could not tell whether a process works in the worktree: " + cutRunes(err.Error(), 200), nil
+		return "could not tell whether a process works in the worktree: " + cutRunes(err.Error(), 200), nil, true
 	case len(ps) == 0:
-		return "", nil
+		return "", nil, false
 	}
 	return fmt.Sprintf("%d process%s with a terminal work%s in the worktree, which pekoe does not stop (%s): end %s or leave the directory",
-		len(ps), pluralES(len(ps)), verbS(len(ps)), inUseHeads(ps, 5), itThem(len(ps))), ps
+		len(ps), pluralES(len(ps)), verbS(len(ps)), inUseHeads(ps, 5), itThem(len(ps))), ps, false
 }
 
 func itThem(n int) string {
@@ -93,14 +94,27 @@ func inUseHeads(ps []engine.Leftover, max int) string {
 }
 
 // tellInUse puts an item in the inbox for the person: s's landing waits
-// for the processes ps in its worktree. Once per hold: an open item of
-// pekoed's about s says it already.
+// for the processes ps in its worktree. Once per hold: an item of
+// pekoed's about s made since the hold began (open, or answered or
+// dismissed by the person) says it already; one withdrawn (the processes
+// went meanwhile) does not. With ps empty, an open item is withdrawn: the
+// landing still waits, for something else.
 func (d *Daemon) tellInUse(s *state.Session, ps []engine.Leftover) {
-	if d.DB == nil || len(ps) == 0 {
+	if d.DB == nil {
 		return
 	}
-	if items := d.inUseItems(s.Slug); len(items) > 0 {
+	if len(ps) == 0 {
+		d.withdrawInUse(s.Slug, "nothing works in the worktree any more")
 		return
+	}
+	x, err := d.snapshot(s.Slug)
+	if err != nil {
+		return
+	}
+	for _, it := range d.inUseItemsIn(s.Slug, state.InboxOpen, state.InboxAnswered, state.InboxDismissed) {
+		if !it.CreatedAt.Before(x.LandHeldAt.Truncate(time.Second)) {
+			return
+		}
 	}
 	now := time.Now()
 	it := &state.InboxItem{
@@ -131,7 +145,7 @@ func (d *Daemon) tellInUse(s *state.Session, ps []engine.Leftover) {
 		it.Question = string(r[:inboxQuestionMax-1]) + "…"
 	}
 	d.inboxMu.Lock()
-	err := d.DB.AddInbox(it)
+	err = d.DB.AddInbox(it)
 	d.inboxMu.Unlock()
 	if err != nil {
 		log.Printf("land %s: inbox: %v", s.Slug, err)
@@ -142,7 +156,12 @@ func (d *Daemon) tellInUse(s *state.Session, ps []engine.Leftover) {
 
 // inUseItems is pekoed's open items about slug's worktree in use.
 func (d *Daemon) inUseItems(slug string) []state.InboxItem {
-	open, err := d.DB.InboxList(state.InboxFilter{Status: []string{state.InboxOpen}, From: callerPekoed})
+	return d.inUseItemsIn(slug, state.InboxOpen)
+}
+
+// inUseItemsIn is pekoed's items about slug's worktree in use, in status.
+func (d *Daemon) inUseItemsIn(slug string, status ...string) []state.InboxItem {
+	open, err := d.DB.InboxList(state.InboxFilter{Status: status, From: callerPekoed})
 	if err != nil {
 		log.Printf("land %s: inbox: %v", slug, err)
 		return nil
