@@ -16,3 +16,7 @@ func procSid(pid int) int { return 0 }
 func ParentPID(int) (int, error) {
 	return 0, errors.New("telling a process's parent is not supported on this system")
 }
+
+const cwdsSupported = false
+
+func procCwdsChecked(pids []int) (map[int]string, error) { return nil, ErrUnsupported }

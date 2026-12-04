@@ -22,13 +22,25 @@ func procEnv(pid int) []string {
 
 // procCwds is the working directory of each of pids that can be read.
 func procCwds(pids []int) map[int]string {
+	m, _ := procCwdsChecked(pids)
+	return m
+}
+
+const cwdsSupported = true
+
+// procCwdsChecked is procCwds; a process gone meanwhile is left out. An
+// error when /proc cannot be read at all.
+func procCwdsChecked(pids []int) (map[int]string, error) {
+	if _, err := os.Stat("/proc/self/cwd"); err != nil {
+		return nil, err
+	}
 	m := map[int]string{}
 	for _, p := range pids {
 		if d, err := os.Readlink("/proc/" + strconv.Itoa(p) + "/cwd"); err == nil {
 			m[p] = d
 		}
 	}
-	return m
+	return m, nil
 }
 
 // procSid is pid's session id (0: unknown).

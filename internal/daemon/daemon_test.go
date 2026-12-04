@@ -38,6 +38,10 @@ type fakeEngine struct {
 	// processes would still run then (tests that write a late transcript)
 	onKillWait func(slug, w string)
 	killWaits  []string // slug~window per KillWait
+	// inUse: what InUse reports for a worktree (dir -> processes), and
+	// inUseErr its error
+	inUse    map[string][]engine.Leftover
+	inUseErr error
 }
 
 func newFake() *fakeEngine {
@@ -167,6 +171,12 @@ func (f *fakeEngine) Close()                       {}
 func (f *fakeEngine) KillServer() error            { return f.rec("killserver") }
 func (f *fakeEngine) KillLeftovers(s engine.LeftoverScope) ([]engine.Leftover, error) {
 	return nil, f.rec("leftovers:" + s.Slug + ":" + s.Dir)
+}
+
+func (f *fakeEngine) InUse(slug, dir string) ([]engine.Leftover, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.inUse[dir], f.inUseErr
 }
 
 // Panes gives each window the pid a test set in panes (none: no panes),

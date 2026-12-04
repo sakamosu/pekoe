@@ -678,6 +678,13 @@ keys = ["pekoe rm <slug>"]
 docs = ["docs/design.md", "docs/commands.md"]
 
 [[tip]]
+id = "land-waits-in-use"
+short = "worktree で人のプロセスが動く間はマージ後も消さない"
+detail = "PR がマージされても、端末から起動したもの(スクリプト・シェル・エディタ)が worktree の中を cwd にしていれば、worktree を消さずに受信箱で知らせる。止めるか cd で出れば、2 分以内に landed になる。"
+keys = ["pekoe inbox"]
+docs = ["docs/design.md"]
+
+[[tip]]
 id = "repo-forget"
 short = "pekoe repo forget で使わなくなったリポジトリを忘れさせる"
 detail = "w のリポジトリ選びや tapi が知るリポジトリから外す。landed でないセッションがあれば断る(先に pekoe rm)。repos/<repo-id>.toml は --config のときだけ消す。リポジトリ・worktree・ブランチ・stats は残る。"

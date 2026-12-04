@@ -58,13 +58,26 @@ func parseProcArgs2(b []byte) []string {
 
 // procCwds is the working directory of each of pids lsof can tell.
 func procCwds(pids []int) map[int]string {
+	m, _ := procCwdsChecked(pids)
+	return m
+}
+
+const cwdsSupported = true
+
+// procCwdsChecked is procCwds, with an error when lsof could not run (not
+// installed, …). lsof exits 1 when one of them is gone; what it printed
+// still counts.
+func procCwdsChecked(pids []int) (map[int]string, error) {
 	ps := make([]string, len(pids))
 	for i, p := range pids {
 		ps[i] = strconv.Itoa(p)
 	}
-	// lsof exits 1 when one of them is gone; what it printed still counts
-	out, _ := exec.Command("lsof", "-a", "-d", "cwd", "-Fpn", "-p", strings.Join(ps, ",")).Output()
-	return parseLsofCwd(out)
+	out, err := exec.Command("lsof", "-a", "-d", "cwd", "-Fpn", "-p", strings.Join(ps, ",")).Output()
+	var exit *exec.ExitError
+	if err != nil && !errors.As(err, &exit) {
+		return nil, err
+	}
+	return parseLsofCwd(out), nil
 }
 
 // parseLsofCwd reads `lsof -Fpn` output: "p<pid>" lines, each followed by

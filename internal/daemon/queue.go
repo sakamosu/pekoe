@@ -325,6 +325,7 @@ var fetchOrigin = func(ctx context.Context, repoDir, branch string) error {
 func (d *Daemon) removed(s *state.Session) {
 	d.dropQueued(s.Slug)
 	d.recordGone(s)
+	d.withdrawInUse(s.Slug, "session removed") // inuse.go
 	d.emit("session.removed", s)
 	d.afterGone(s)
 }

@@ -90,6 +90,12 @@ type Engine interface {
 	// to launchd: leftover.go), and lists what it stopped. Only a session
 	// that goes (rm, landed) calls it.
 	KillLeftovers(scope LeftoverScope) ([]Leftover, error)
+	// InUse lists the processes that work in dir (their working directory
+	// is in it) with a terminal and that slug's windows did not start: a
+	// person's script, shell or editor (inuse.go). A landing keeps the
+	// worktree while there is one. ErrUnsupported when the system cannot
+	// tell.
+	InUse(slug, dir string) ([]Leftover, error)
 	// Sessions lists pekoe windows currently alive: slug -> windows.
 	Sessions() (map[string][]string, error)
 	Output() <-chan Output
