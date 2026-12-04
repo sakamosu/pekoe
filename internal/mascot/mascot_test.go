@@ -190,6 +190,8 @@ func TestDetectShape(t *testing.T) {
 		{"unknown terminal", nil, "block"},
 		{"xterm", map[string]string{"TERM": "xterm-256color", "XTERM_VERSION": "XTerm(390)"}, "block"},
 		{"ghostty", map[string]string{"TERM_PROGRAM": "ghostty"}, "round"},
+		{"Rex", map[string]string{"TERM_PROGRAM": "rex", "TERM": "xterm-256color"}, "round"},
+		{"Rex (capitalized)", map[string]string{"TERM_PROGRAM": "Rex"}, "round"},
 		{"foot", map[string]string{"TERM": "foot"}, "round"},
 		{"GNOME Terminal (VTE 0.76)", map[string]string{"TERM": "xterm-256color", "VTE_VERSION": "7600"}, "round"},
 		{"VTE 0.60", map[string]string{"VTE_VERSION": "6000"}, "round"},

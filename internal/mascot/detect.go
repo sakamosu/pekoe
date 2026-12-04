@@ -27,17 +27,18 @@ const (
 )
 
 // SextantTerminal: terminals with built-in sextant rendering — Ghostty,
-// kitty, WezTerm, foot, VTE 0.60+ (GNOME Terminal, Ptyxis, …), Konsole
-// 22.04+ and Alacritty. Ghostty's env survives into tmux, so
-// GHOSTTY_RESOURCES_DIR is checked too; so do VTE_VERSION, KONSOLE_VERSION
-// and ALACRITTY_WINDOW_ID. Those three are read only while TERM_PROGRAM is
-// empty or tmux: a terminal that names itself there (VS Code started from
-// GNOME Terminal, …) may only have inherited them.
+// kitty, WezTerm, foot, Rex (draws with libghostty; TERM_PROGRAM=rex), VTE
+// 0.60+ (GNOME Terminal, Ptyxis, …), Konsole 22.04+ and Alacritty.
+// Ghostty's env survives into tmux, so GHOSTTY_RESOURCES_DIR is checked
+// too; so do VTE_VERSION, KONSOLE_VERSION and ALACRITTY_WINDOW_ID. Those
+// three are read only while TERM_PROGRAM is empty or tmux: a terminal that
+// names itself there (VS Code started from GNOME Terminal, …) may only have
+// inherited them.
 func SextantTerminal() bool {
 	tp := strings.ToLower(os.Getenv("TERM_PROGRAM"))
 	term := os.Getenv("TERM")
 	switch {
-	case tp == "ghostty" || tp == "wezterm" || tp == "kitty":
+	case tp == "ghostty" || tp == "wezterm" || tp == "kitty" || tp == "rex":
 		return true
 	case os.Getenv("GHOSTTY_RESOURCES_DIR") != "", os.Getenv("KITTY_WINDOW_ID") != "", os.Getenv("WEZTERM_PANE") != "":
 		return true
