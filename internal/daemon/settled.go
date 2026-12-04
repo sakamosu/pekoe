@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"pekoe/internal/engine"
 	"pekoe/internal/gitx"
 	"pekoe/internal/ids"
 	"pekoe/internal/state"
@@ -247,8 +248,13 @@ func (d *Daemon) settledCheck(s *state.Session) (ok bool, detail string) {
 
 // landHold says why a merged PR's session is not torn down yet ("" when
 // it may be): its agent is running or waiting, its worktree has work not
-// committed, or commits the merged PR did not carry (or git cannot tell).
-func (d *Daemon) landHold(s *state.Session) string {
+// committed, or commits the merged PR did not carry (or git cannot tell),
+// or a process pekoe does not stop works in the worktree (inUse: those,
+// inuse.go).
+// inUseFailed: the check of the processes failed this time.
+func (d *Daemon) landHold(s *state.Session) (string, []engine.Leftover, bool) {
+	var inUse []engine.Leftover
+	var inUseFailed bool
 	var why []string
 	if b := agentBusy(s); b != "" {
 		why = append(why, b)
@@ -263,5 +269,9 @@ func (d *Daemon) landHold(s *state.Session) string {
 	} else if n > 0 {
 		why = append(why, fmt.Sprintf("HEAD has %d commit%s not in the merged PR #%d (pekoe land them as a new PR, or drop them)", n, plural(n), s.PR))
 	}
-	return strings.Join(why, "; ")
+	w, ps, failed := d.worktreeInUse(s)
+	if w != "" {
+		why, inUse, inUseFailed = append(why, w), ps, failed
+	}
+	return strings.Join(why, "; "), inUse, inUseFailed
 }

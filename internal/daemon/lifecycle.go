@@ -1083,8 +1083,11 @@ func (d *Daemon) finishLandOf(slug string, merged bool, want *state.Session) err
 	}
 	if merged {
 		d.readMergedHead(s)
-		if why := d.landHold(s); why != "" {
+		if why, inUse, failed := d.landHold(s); why != "" {
 			d.holdLanding(s, why)
+			if !failed {
+				d.tellInUse(s, inUse) // inuse.go: only the person can end them
+			}
 			return nil
 		}
 	}
@@ -1144,6 +1147,8 @@ func (d *Daemon) finishLandOf(slug string, merged bool, want *state.Session) err
 		d.mu.Lock()
 		d.dropReadsLocked(slug) // conflicts.go: out of the race
 		d.mu.Unlock()
+		// inuse.go: an inbox item that said its worktree was in use
+		d.withdrawInUse(slug, "landed: nothing works in the worktree any more")
 		d.recordSession(landed, &mergedAt, false) // stats.go
 		d.moveStackedBases(landed)                // basemerged.go
 		d.refreshBaseAfterLand(landed)            // conflicts.go: the others see the base move
@@ -1214,7 +1219,7 @@ func (d *Daemon) readMergedHead(s *state.Session) {
 // why goes into land_held, and, when it is new, into the log and a pr
 // change for the session's parent (pekoe wait).
 func (d *Daemon) holdLanding(s *state.Session, why string) {
-	note := fmt.Sprintf("PR #%d merged while the session is still at work (%s): window and worktree kept; it lands once the agent is idle or done and the worktree is clean", s.PR, why)
+	note := fmt.Sprintf("PR #%d merged while the session is still at work (%s): window and worktree kept; it lands once that is over", s.PR, why)
 	changed := false
 	c, err := d.update(s.Slug, func(x *state.Session) {
 		if x.PRStatus == nil || x.PRStatus.State != "MERGED" {
