@@ -70,3 +70,65 @@ func TestPeerLogRenamesOldKinds(t *testing.T) {
 		t.Fatal("a renamed relation was recorded again")
 	}
 }
+
+// A chance is counted once however often it is logged, by kind and in its
+// repository.
+func TestPeerChances(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, c := range []PeerChance{
+		{RepoID: "r", Kind: ChancePair, A: "a", ABorn: "1", B: "b", BBorn: "2"},
+		{RepoID: "r", Kind: ChancePair, A: "a", ABorn: "1", B: "b", BBorn: "2"}, // again
+		{RepoID: "r", Kind: ChancePair, A: "a", ABorn: "1", B: "b", BBorn: "3"}, // a new b of the same name
+		{RepoID: "r", Kind: ChanceBaseMoved, A: "a", ABorn: "1", B: "main", BBorn: "sha1"},
+		{RepoID: "r", Kind: ChanceBaseMoved, A: "a", ABorn: "1", B: "main", BBorn: "sha1"},
+		{RepoID: "r", Kind: ChanceBaseMoved, A: "a", ABorn: "1", B: "main", BBorn: "sha2"},
+		{RepoID: "other", Kind: ChanceBaseMoved, A: "c", ABorn: "1", B: "main", BBorn: "sha3"},
+	} {
+		if _, err := db.LogChance(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	since := time.Now().Add(-time.Minute)
+	sum, err := db.PeerLog(since, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.Chances != (ChanceSummary{Pairs: 2, BaseMoves: 3}) {
+		t.Fatalf("chances: %+v", sum.Chances)
+	}
+	if sum, _ = db.PeerLog(since, "r"); sum.Chances != (ChanceSummary{Pairs: 2, BaseMoves: 2}) {
+		t.Fatalf("chances in r: %+v", sum.Chances)
+	}
+	if sum, _ = db.PeerLog(time.Now().Add(time.Minute), ""); sum.Chances != (ChanceSummary{}) {
+		t.Fatalf("chances after since: %+v", sum.Chances)
+	}
+}
+
+// Read sets are kept per session (slug and birth) and dropped by either.
+func TestPeerReads(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.AddReads("a", "1", []string{"f.txt", "g.txt"})
+	db.AddReads("a", "1", []string{"f.txt"}) // again: one row
+	db.AddReads("a", "0", []string{"old.txt"})
+	db.AddReads("b", "1", []string{"h.txt"})
+	rows, err := db.Reads()
+	if err != nil || len(rows) != 4 {
+		t.Fatalf("rows: %+v %v", rows, err)
+	}
+	db.DropReads("a", "0")
+	if rows, _ := db.Reads(); len(rows) != 3 {
+		t.Fatalf("after dropping a born 0: %+v", rows)
+	}
+	db.DropReads("a", "")
+	if rows, _ := db.Reads(); len(rows) != 1 || rows[0] != (ReadRow{"b", "1", "h.txt"}) {
+		t.Fatalf("after dropping a: %+v", rows)
+	}
+}

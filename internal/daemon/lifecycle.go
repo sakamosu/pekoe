@@ -1147,6 +1147,7 @@ func (d *Daemon) finishLandOf(slug string, merged bool, want *state.Session) err
 		d.mu.Lock()
 		d.dropReadsLocked(slug) // conflicts.go: out of the race
 		d.mu.Unlock()
+		d.dropKeptReads(slug)
 		// inuse.go: an inbox item that said its worktree was in use
 		d.withdrawInUse(slug, "landed: nothing works in the worktree any more")
 		d.recordSession(landed, &mergedAt, false) // stats.go

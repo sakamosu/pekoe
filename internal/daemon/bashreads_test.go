@@ -174,6 +174,30 @@ func TestBashReadRelation(t *testing.T) {
 	}
 }
 
+// A file a session read with Bash and its base then changed is a base
+// relation, recorded in peer_log as read_base (the session does not change
+// the file: no write_base).
+func TestBashReadBase(t *testing.T) {
+	d, wa, _ := twoSessions(t)
+	repo := sessionOf(t, d, "a").RepoDir
+	bashEvent(t, d, "a", wa, "sed -n 1,20p f.txt")
+	if got := readsOf(d, "a"); !slices.Equal(got, []string{"f.txt"}) {
+		t.Fatalf("read set: %v", got)
+	}
+	editLine(t, repo, 11, "from main")
+	commit(t, repo)
+	ps := listReads(t, d)
+	if !slices.ContainsFunc(ps, func(p ConflictPair) bool {
+		return p.Status == "base" && p.A == "a" && p.B == "main" && slices.Equal(p.Files, []string{"f.txt"}) && len(p.Changed) == 0
+	}) {
+		t.Fatalf("reads: %+v", ps)
+	}
+	sum := call[state.PeerLogSummary](t, d, "conflicts.log", map[string]any{"days": 7})
+	if sum.Kinds[state.PeerReadBase] != 1 || sum.Kinds[state.PeerWriteBase] != 0 || sum.Kinds[state.PeerReadPeer] != 0 {
+		t.Fatalf("peer log: %+v", sum.Kinds)
+	}
+}
+
 // Each of the usual ways to read a file puts it in the read set.
 func TestBashReadForms(t *testing.T) {
 	d, wa, _ := twoSessions(t)

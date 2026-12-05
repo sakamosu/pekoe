@@ -128,8 +128,10 @@ func printReads(rels []daemon.ConflictPair, repos map[string]bool, th *theme.The
 	}
 }
 
-// printPeerLog prints conflicts.log: relations by kind, lands, the files
-// relations meet on most (hub files) and relations per day.
+// printPeerLog prints conflicts.log: relations by kind, the chances for
+// one (so that none reads as "none happened" or "none could happen"),
+// lands, the files relations meet on most (hub files) and relations per
+// day.
 func printPeerLog(s state.PeerLogSummary) {
 	th := theme.Load(nil)
 	dim := func(x string) string { return th.FG(theme.Dim, x) }
@@ -137,6 +139,16 @@ func printPeerLog(s state.PeerLogSummary) {
 	fmt.Printf("relations  %s %d · %s %d · %s %d · %s %d\n",
 		dim(state.PeerReadPeer), s.Kinds[state.PeerReadPeer], dim(state.PeerReadBase), s.Kinds[state.PeerReadBase],
 		dim(state.PeerWriteBase), s.Kinds[state.PeerWriteBase], dim(state.PeerConflict), s.Kinds[state.PeerConflict])
+	c := s.Chances
+	fmt.Printf("chances    %s %d · %s %d\n", dim("sessions open at once"), c.Pairs, dim("base moved under one"), c.BaseMoves)
+	if s.Kinds[state.PeerReadPeer]+s.Kinds[state.PeerReadBase]+s.Kinds[state.PeerWriteBase]+s.Kinds[state.PeerConflict] == 0 {
+		// what no relation means: none in the chances there were, or no chance for one
+		if c.Pairs+c.BaseMoves == 0 {
+			fmt.Println(dim("           no relation: no chance for one (no sessions open at once, no base moved)"))
+		} else {
+			fmt.Println(dim("           no relation in those chances"))
+		}
+	}
 	l := s.Lands
 	fmt.Printf("lands      %s %d · %s %d · %s %d · %s %d\n", dim("ok"), l.OK, dim("rebase conflict"), l.Rebase, dim("tests failed"), l.Test, dim("other"), l.Other)
 	if len(s.Files) > 0 {

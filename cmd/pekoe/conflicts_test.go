@@ -62,10 +62,11 @@ func TestConflictsLog(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	fd := startFakeDaemon(t)
 	fd.results = map[string]any{"conflicts.log": state.PeerLogSummary{
-		Kinds: map[string]int{state.PeerReadPeer: 3, state.PeerReadBase: 1},
-		Files: []state.Count{{Name: "internal/tips/tips.toml", N: 3}, {Name: "f.txt", N: 1}},
-		Days:  []state.Count{{Name: "2026-12-03", N: 4}},
-		Lands: state.LandSummary{OK: 2, Test: 1},
+		Kinds:   map[string]int{state.PeerReadPeer: 3, state.PeerReadBase: 1},
+		Files:   []state.Count{{Name: "internal/tips/tips.toml", N: 3}, {Name: "f.txt", N: 1}},
+		Days:    []state.Count{{Name: "2026-12-03", N: 4}},
+		Lands:   state.LandSummary{OK: 2, Test: 1},
+		Chances: state.ChanceSummary{Pairs: 2, BaseMoves: 5},
 	}}
 	out := stdoutOf(t, func() error { return cmdConflicts([]string{"--log", "--days", "7"}) })
 	var p map[string]any
@@ -78,6 +79,23 @@ func TestConflictsLog(t *testing.T) {
 			t.Fatalf("missing %q in:\n%s", want, out)
 		}
 	}
+	if strings.Contains(out, "no relation") {
+		t.Fatalf("no-relation note with relations:\n%s", out)
+	}
+	if !strings.Contains(out, "sessions open at once 2 · base moved under one 5") {
+		t.Fatalf("no chances in:\n%s", out)
+	}
+
+	// no relation: whether there was a chance for one
+	fd.results["conflicts.log"] = state.PeerLogSummary{Kinds: map[string]int{}, Chances: state.ChanceSummary{Pairs: 1}}
+	if out := stdoutOf(t, func() error { return cmdConflicts([]string{"--log"}) }); !strings.Contains(out, "no relation in those chances") {
+		t.Fatalf("no relation with a chance:\n%s", out)
+	}
+	fd.results["conflicts.log"] = state.PeerLogSummary{Kinds: map[string]int{}}
+	if out := stdoutOf(t, func() error { return cmdConflicts([]string{"--log"}) }); !strings.Contains(out, "no chance for one") {
+		t.Fatalf("no relation without a chance:\n%s", out)
+	}
+
 	if err := cmdConflicts([]string{"--days", "7"}); err == nil {
 		t.Fatal("--days without --log was taken")
 	}
