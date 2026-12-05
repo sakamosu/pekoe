@@ -62,9 +62,9 @@ func TestConflictsLog(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	fd := startFakeDaemon(t)
 	fd.results = map[string]any{"conflicts.log": state.PeerLogSummary{
-		Kinds: map[string]int{state.PeerReadPeer: 3, state.PeerReadBase: 1},
-		Files: []state.Count{{Name: "internal/tips/tips.toml", N: 3}, {Name: "f.txt", N: 1}},
-		Days:  []state.Count{{Name: "2026-12-03", N: 4}},
+		Kinds:   map[string]int{state.PeerReadPeer: 3, state.PeerReadBase: 1},
+		Files:   []state.Count{{Name: "internal/tips/tips.toml", N: 3}, {Name: "f.txt", N: 1}},
+		Days:    []state.Count{{Name: "2026-12-03", N: 4}},
 		Lands:   state.LandSummary{OK: 2, Test: 1},
 		Chances: state.ChanceSummary{Pairs: 2, BaseMoves: 5},
 	}}
