@@ -97,6 +97,7 @@ func (d *Daemon) forgetIf(slug string, ok func(*state.Session) bool) bool {
 	if err := d.DB.DeleteSession(slug); err != nil {
 		log.Printf("delete %s: %v", slug, err)
 	}
+	d.dropKeptReads(slug) // conflicts.go
 	return true
 }
 
@@ -278,6 +279,7 @@ func (d *Daemon) restore() {
 		gitx.Pin(s.Path, s.RepoDir)
 	}
 	d.mu.Unlock()
+	d.restoreReads() // conflicts.go: the read sets the last pekoed kept
 	// before anything reads per-repo config or files by repo-id
 	d.realignRepoIDs()
 	for _, s := range list {

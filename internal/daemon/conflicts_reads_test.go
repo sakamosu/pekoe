@@ -310,3 +310,104 @@ func TestLandLogged(t *testing.T) {
 		t.Fatalf("lands: %+v", sum.Lands)
 	}
 }
+
+// restartDaemon stops d as a restart would (the DB closed, the lock let
+// go) and restores a new pekoed from the same state.db.
+func restartDaemon(t *testing.T, d *Daemon) *Daemon {
+	t.Helper()
+	d.DB.Close()
+	d.releaseLock()
+	d2, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d2.Eng = newFake()
+	t.Cleanup(func() { d2.DB.Close(); d2.releaseLock() })
+	d2.restore()
+	return d2
+}
+
+// The read sets survive a restart (peer_reads): what a session read before
+// it still makes a relation after. Rows of sessions that are gone, or of
+// an older session of the same name, are dropped on restore; removing a
+// session drops its rows.
+func TestReadSetSurvivesRestart(t *testing.T) {
+	d, wa, wb := twoSessions(t)
+	readEvent(t, d, "a", filepath.Join(wa, "f.txt"))
+	bashEvent(t, d, "b", wb, "cat g.txt") // g.txt does not exist: not a read
+	os.WriteFile(filepath.Join(wb, "h.txt"), []byte("h\n"), 0o644)
+	bashEvent(t, d, "b", wb, "cat h.txt")
+	d.DB.AddReads("gone", "2026-01-01T00:00:00Z", []string{"x.txt"})
+	d.DB.AddReads("a", "2000-01-01T00:00:00Z", []string{"older.txt"}) // an earlier "a"
+
+	d2 := restartDaemon(t, d)
+	if got := readsOf(d2, "a"); !slices.Equal(got, []string{"f.txt"}) {
+		t.Fatalf("a's read set after restart: %v", got)
+	}
+	if got := readsOf(d2, "b"); !slices.Equal(got, []string{"h.txt"}) {
+		t.Fatalf("b's read set after restart: %v", got)
+	}
+	rows, _ := d2.DB.Reads()
+	for _, r := range rows {
+		if r.Slug == "gone" || r.File == "older.txt" {
+			t.Fatalf("kept after restore: %+v", rows)
+		}
+	}
+
+	editLine(t, wb, 2, "from b")
+	ps := listReads(t, d2)
+	if len(ps) != 1 || ps[0].Status != "read" || ps[0].A != "a" || ps[0].B != "b" {
+		t.Fatalf("reads after restart: %+v", ps)
+	}
+	if sum := call[state.PeerLogSummary](t, d2, "conflicts.log", map[string]any{}); sum.Kinds[state.PeerReadPeer] != 1 {
+		t.Fatalf("peer log after restart: %+v", sum.Kinds)
+	}
+
+	d2.forget("a")
+	rows, _ = d2.DB.Reads()
+	if len(rows) != 1 || rows[0].Slug != "b" {
+		t.Fatalf("rows after forgetting a: %+v", rows)
+	}
+}
+
+// The chances for a relation are counted: a pair of sessions open at once
+// once however many scans see it (a restart too), and a base move once
+// per session and base tip.
+func TestPeerChancesLogged(t *testing.T) {
+	d, _, _ := twoSessions(t)
+	repo := sessionOf(t, d, "a").RepoDir
+	chances := func(d *Daemon) state.ChanceSummary {
+		t.Helper()
+		return call[state.PeerLogSummary](t, d, "conflicts.log", map[string]any{}).Chances
+	}
+	listReads(t, d)
+	listReads(t, d)
+	if c := chances(d); c != (state.ChanceSummary{Pairs: 1}) {
+		t.Fatalf("chances: %+v", c)
+	}
+	editLine(t, repo, 11, "from main")
+	commit(t, repo)
+	listReads(t, d)
+	listReads(t, d)
+	if c := chances(d); c != (state.ChanceSummary{Pairs: 1, BaseMoves: 2}) {
+		t.Fatalf("chances after the base moved: %+v", c)
+	}
+	d2 := restartDaemon(t, d)
+	listReads(t, d2)
+	if c := chances(d2); c != (state.ChanceSummary{Pairs: 1, BaseMoves: 2}) {
+		t.Fatalf("chances after restart: %+v", c)
+	}
+	editLine(t, repo, 2, "from main again")
+	commit(t, repo)
+	listReads(t, d2)
+	if c := chances(d2); c != (state.ChanceSummary{Pairs: 1, BaseMoves: 4}) {
+		t.Fatalf("chances after the base moved again: %+v", c)
+	}
+	// a stopped session is out of the race: no new pair with it
+	d2.update("b", func(s *state.Session) { s.Stopped = true })
+	run(t, repo, "git", "commit", "-q", "--allow-empty", "-m", "empty")
+	listReads(t, d2)
+	if c := chances(d2); c != (state.ChanceSummary{Pairs: 1, BaseMoves: 5}) {
+		t.Fatalf("chances with b stopped: %+v", c)
+	}
+}

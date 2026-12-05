@@ -92,7 +92,7 @@ docs = ["docs/commands.md"]
 [[tip]]
 id = "conflicts-log"
 short = "pekoe conflicts --log で読み・書きの重なりの記録を数える"
-detail = "Write–Read・動いた base・衝突の関係が初めて現れた回数を、種類ごと・ファイルごと(多い順)・日ごとに出す。land が通ったか、rebase の衝突・テストの失敗で止まったかも数える。--days N で期間(既定 14 日)。"
+detail = "関係の数を種類・ファイル・日ごとに、land の結果も数える。chances は機会(同時に開いたセッションの組・base が動いた回数)。関係が 0 件なら機会が無かったのかが分かる。--days N で期間。"
 keys = ["pekoe conflicts", "--log", "--days"]
 docs = ["docs/commands.md"]
 

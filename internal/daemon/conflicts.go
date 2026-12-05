@@ -13,7 +13,10 @@ package daemon
 // PostToolUse) that another open session changes, and files it read or
 // changes that its base changed since it branched (the base moved). These
 // go on Session.Stale and on conflicts.list with reads, never on Overlaps,
-// the ⚠N or merge evidence. Each relation is recorded once in peer_log.
+// the ⚠N or merge evidence. Each relation is recorded once in peer_log,
+// and so is each chance for one (peer_chances): two sessions of a
+// repository open at once, a base moving under an open session. The read
+// sets are kept in peer_reads too, so a restart does not lose them.
 
 import (
 	"context"
@@ -68,11 +71,11 @@ type conflictScan struct {
 	scanned  time.Time                  // when pairs was computed (under mu)
 	changed  map[string]map[string]bool // slug -> changed files at the last scan (under Daemon.mu)
 
-	read     map[string]map[string]bool // slug -> files it read (Read tool), relative to its worktree (under Daemon.mu)
+	read     map[string]map[string]bool // slug -> files it read (Read, Bash), relative to its worktree (under Daemon.mu; peer_reads keeps it across restarts)
 	readFull map[string]bool            // slug -> its read set reached maxReads, said once in the log (under Daemon.mu)
 	rels     []ConflictPair             // read and base relations of the last scan (under mu)
 	moved    map[string][]string        // "<merge-base> <base tip>" -> files the base changed between (under mu)
-	logged   map[string]bool            // relations peer_log has (under mu): no insert again
+	logged   map[string]bool            // relations peer_log and chances peer_chances have (under mu): no insert again
 }
 
 // maxReads bounds a session's read set: past it, reads are not added.
@@ -87,6 +90,7 @@ type touchSet struct {
 	read      map[string]bool // files it read (a copy of conflictScan.read)
 	baseName  string          // the base's name, for Peer of a base relation
 	moved     map[string]bool // files the base changed since the session branched (merge-base..base tip)
+	tip       string          // the base's tip when it moved since the session branched, else ""
 }
 
 func (t *touchSet) touches(p string) bool { return t.changed[p] || (t.pending != "" && t.pending == p) }
@@ -120,6 +124,7 @@ func (d *Daemon) touchSetOf(s *state.Session, read map[string]bool) *touchSet {
 	if ok {
 		t.baseName = name
 		if tip, err := gitx.RevParse(s.Path, ref); err == nil && tip != base {
+			t.tip = tip
 			t.moved = toSet(d.baseMoved(s.Path, base, tip))
 		}
 	}
@@ -285,6 +290,7 @@ func (d *Daemon) scanConflictsLocked(repoID string) []ConflictPair {
 		}
 	}
 	var pairs, rels []ConflictPair
+	var chances []state.PeerChance
 	stale := map[string][]state.StaleRead{}
 	for i, a := range open {
 		for _, b := range open[i+1:] {
@@ -292,6 +298,8 @@ func (d *Daemon) scanConflictsLocked(repoID string) []ConflictPair {
 			if ta == nil || tb == nil || a.RepoID != b.RepoID {
 				continue
 			}
+			// open at once: a chance for a read relation either way
+			chances = append(chances, state.PeerChance{RepoID: a.RepoID, Kind: state.ChancePair, A: a.Slug, ABorn: state.Born(a), B: b.Slug, BBorn: state.Born(b)})
 			if cp := pairOf(ta, tb, d); cp != nil {
 				pairs = append(pairs, *cp)
 			}
@@ -312,6 +320,9 @@ func (d *Daemon) scanConflictsLocked(repoID string) []ConflictPair {
 				stale[a.Slug] = append(stale[a.Slug], state.StaleRead{Kind: "session", Peer: b.Slug, Files: rp.Files})
 			}
 		}
+		if ta.tip != "" {
+			chances = append(chances, state.PeerChance{RepoID: a.RepoID, Kind: state.ChanceBaseMoved, A: a.Slug, ABorn: state.Born(a), B: ta.baseName, BBorn: ta.tip})
+		}
 		if bp := basePair(ta); bp != nil {
 			rels = append(rels, *bp)
 			stale[a.Slug] = append(stale[a.Slug], state.StaleRead{Kind: "base", Peer: bp.B, Files: bp.Files, Changed: bp.Changed})
@@ -321,6 +332,7 @@ func (d *Daemon) scanConflictsLocked(repoID string) []ConflictPair {
 	d.cf.rels = rels
 	d.cf.scanned = time.Now()
 	d.logRelations(open, pairs, rels)
+	d.logChances(chances)
 
 	per := map[string][]state.Overlap{}
 	for _, p := range pairs {
@@ -476,6 +488,28 @@ func (d *Daemon) logRelations(open []*state.Session, pairs, rels []ConflictPair)
 	}
 }
 
+// logChances records in peer_chances each chance of this scan the first
+// time it shows up. Caller holds d.cf.mu.
+func (d *Daemon) logChances(chances []state.PeerChance) {
+	if d.DB == nil {
+		return
+	}
+	for _, c := range chances {
+		key := strings.Join([]string{"chance", c.Kind, c.A, c.ABorn, c.B, c.BBorn}, "\x00")
+		if d.cf.logged[key] {
+			continue
+		}
+		if _, err := d.DB.LogChance(c); err != nil {
+			log.Printf("peer chances: %v", err)
+			return
+		}
+		if d.cf.logged == nil || len(d.cf.logged) > 20000 {
+			d.cf.logged = map[string]bool{}
+		}
+		d.cf.logged[key] = true
+	}
+}
+
 // readOf is the file a successful Read read, relative to the worktree
 // root: "" for another tool or a path outside the worktree. The key is
 // tool_input.file_path (Claude Code's hooks reference; path is tried
@@ -524,25 +558,39 @@ func toolReads(name string, input json.RawMessage, cwd, root string) []string {
 }
 
 // noteRead adds the files the session's Read or Bash read (PostToolUse)
-// to its read set, up to maxReads files. The paths are resolved outside
-// d.mu (realpath and stat read the file system); under it, only the map.
+// to its read set, up to maxReads files, and the new ones to peer_reads.
+// The paths are resolved outside d.mu (realpath and stat read the file
+// system); under it, only the map. peer_reads is written after: a row a
+// removal raced past is dropped by the next restore (restoreReads).
 func (d *Daemon) noteRead(slug, name string, input json.RawMessage, cwd string) {
 	d.mu.Lock()
 	s := d.sessions[slug]
-	root := ""
+	root, born := "", ""
 	if s != nil {
-		root = s.Path
+		root, born = s.Path, state.Born(s)
 	}
 	d.mu.Unlock()
 	rels := toolReads(name, input, cwd, root)
 	if len(rels) == 0 {
 		return
 	}
+	added := d.addReads(slug, s, rels)
+	if len(added) > 0 && d.DB != nil {
+		if err := d.DB.AddReads(slug, born, added); err != nil {
+			log.Printf("conflicts: keep %s's reads: %v", slug, err)
+		}
+	}
+}
+
+// addReads adds rels to the read set of slug while it is still s, and
+// returns the files that were new.
+func (d *Daemon) addReads(slug string, s *state.Session, rels []string) []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.sessions[slug] != s {
-		return // removed (or replaced) meanwhile
+		return nil // removed (or replaced) meanwhile
 	}
+	var added []string
 	m := d.cf.read[slug]
 	for _, rel := range rels {
 		if m[rel] {
@@ -556,7 +604,7 @@ func (d *Daemon) noteRead(slug, name string, input json.RawMessage, cwd string) 
 				d.cf.readFull[slug] = true
 				log.Printf("conflicts: %s read %d files; later reads are not counted", slug, maxReads)
 			}
-			return
+			return added
 		}
 		if m == nil {
 			if d.cf.read == nil {
@@ -566,14 +614,69 @@ func (d *Daemon) noteRead(slug, name string, input json.RawMessage, cwd string) 
 			d.cf.read[slug] = m
 		}
 		m[rel] = true
+		added = append(added, rel)
 	}
+	return added
 }
 
-// dropReadsLocked forgets the session's read set (removed or landed).
-// Caller holds d.mu.
+// dropReadsLocked forgets the session's read set (removed or landed) in
+// memory; dropKeptReads forgets it in peer_reads. Caller holds d.mu.
 func (d *Daemon) dropReadsLocked(slug string) {
 	delete(d.cf.read, slug)
 	delete(d.cf.readFull, slug)
+}
+
+// dropKeptReads forgets the read sets peer_reads keeps under slug.
+func (d *Daemon) dropKeptReads(slug string) {
+	if d.DB == nil {
+		return
+	}
+	if err := d.DB.DropReads(slug, ""); err != nil {
+		log.Printf("conflicts: drop %s's reads: %v", slug, err)
+	}
+}
+
+// restoreReads loads the read sets the last pekoed kept (peer_reads) into
+// the sessions still in the race, and drops the rest: sessions removed,
+// landed, or replaced by a newer one of the same name.
+func (d *Daemon) restoreReads() {
+	rows, err := d.DB.Reads()
+	if err != nil {
+		log.Printf("restore reads: %v", err)
+		return
+	}
+	type key struct{ slug, born string }
+	gone := map[key]bool{}
+	d.mu.Lock()
+	for _, r := range rows {
+		s := d.sessions[r.Slug]
+		if s == nil || s.State == state.Landed || state.Born(s) != r.Born {
+			gone[key{r.Slug, r.Born}] = true
+			continue
+		}
+		m := d.cf.read[r.Slug]
+		if m == nil {
+			if d.cf.read == nil {
+				d.cf.read = map[string]map[string]bool{}
+			}
+			m = map[string]bool{}
+			d.cf.read[r.Slug] = m
+		}
+		if len(m) >= maxReads {
+			if d.cf.readFull == nil {
+				d.cf.readFull = map[string]bool{}
+			}
+			d.cf.readFull[r.Slug] = true
+			continue
+		}
+		m[r.File] = true
+	}
+	d.mu.Unlock()
+	for k := range gone {
+		if err := d.DB.DropReads(k.slug, k.born); err != nil {
+			log.Printf("restore reads: drop %s: %v", k.slug, err)
+		}
+	}
 }
 
 // refreshBaseAfterLand fetches the base a session just landed into, so the

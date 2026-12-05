@@ -309,6 +309,9 @@ CREATE TABLE IF NOT EXISTS usage_days (slug TEXT NOT NULL, born TEXT NOT NULL, r
 CREATE INDEX IF NOT EXISTS usage_days_day ON usage_days(day);
 CREATE TABLE IF NOT EXISTS peer_log (at TEXT NOT NULL, repo_id TEXT NOT NULL, kind TEXT NOT NULL, reader TEXT NOT NULL, reader_born TEXT NOT NULL, peer TEXT NOT NULL, file TEXT NOT NULL, delivered_at TEXT NOT NULL DEFAULT '', UNIQUE(reader, reader_born, kind, peer, file));
 CREATE INDEX IF NOT EXISTS peer_log_at ON peer_log(at);
+CREATE TABLE IF NOT EXISTS peer_reads (slug TEXT NOT NULL, born TEXT NOT NULL, file TEXT NOT NULL, PRIMARY KEY(slug, born, file));
+CREATE TABLE IF NOT EXISTS peer_chances (at TEXT NOT NULL, repo_id TEXT NOT NULL, kind TEXT NOT NULL, a TEXT NOT NULL, a_born TEXT NOT NULL, b TEXT NOT NULL, b_born TEXT NOT NULL, UNIQUE(kind, a, a_born, b, b_born));
+CREATE INDEX IF NOT EXISTS peer_chances_at ON peer_chances(at);
 CREATE TABLE IF NOT EXISTS land_log (at TEXT NOT NULL, repo_id TEXT NOT NULL, slug TEXT NOT NULL, born TEXT NOT NULL, ok INTEGER NOT NULL, reason TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS session_log (slug TEXT NOT NULL, born TEXT NOT NULL, repo TEXT NOT NULL, repo_id TEXT NOT NULL DEFAULT '', branch TEXT NOT NULL DEFAULT '', pr INTEGER NOT NULL DEFAULT 0, merged_at TEXT NOT NULL DEFAULT '', ended_at TEXT NOT NULL DEFAULT '', PRIMARY KEY(slug, born));
 `

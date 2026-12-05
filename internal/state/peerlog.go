@@ -5,7 +5,9 @@ package state
 // what another changes, and which files they meet on, can be counted
 // later (`pekoe conflicts --log`). Lands are counted next to it: whether
 // they went through, and if not, whether the rebase or the tests stopped
-// them.
+// them. So are the chances for a relation (peer_chances: sessions open at
+// once, a base moving under one), and each open session's read set
+// (peer_reads), which a restart would otherwise lose.
 
 import (
 	"database/sql"
@@ -84,6 +86,99 @@ func (d *DB) LogPeer(r PeerRelation) (bool, error) {
 	return n > 0, nil
 }
 
+// Kinds of PeerChance: the chances for a relation, so that no relation
+// tells "it never happened" from "it could not happen".
+const (
+	ChancePair      = "pair"       // A and B, open sessions of one repository, were open at once (once per pair)
+	ChanceBaseMoved = "base_moved" // the base B moved to the commit BBorn under the open session A (once per tip)
+)
+
+// PeerChance is one row of peer_chances. A pair is recorded with A < B.
+type PeerChance struct {
+	At     time.Time `json:"at"`
+	RepoID string    `json:"repo_id"`
+	Kind   string    `json:"kind"`
+	A      string    `json:"a"`
+	ABorn  string    `json:"a_born"`
+	B      string    `json:"b"`      // the other session's slug, or the base's name
+	BBorn  string    `json:"b_born"` // the other session's birth, or the base's tip
+}
+
+// LogChance records c unless the same (kind, a, a_born, b, b_born) is
+// there already; it reports whether it was new.
+func (d *DB) LogChance(c PeerChance) (bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	at := c.At
+	if at.IsZero() {
+		at = time.Now()
+	}
+	res, err := d.db.Exec(`INSERT OR IGNORE INTO peer_chances (at, repo_id, kind, a, a_born, b, b_born) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		ts(at), c.RepoID, c.Kind, c.A, c.ABorn, c.B, c.BBorn)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+// ReadRow is one file of a session's read set (peer_reads): what the
+// conflict forecast keeps of a session's reads across a restart.
+type ReadRow struct {
+	Slug string
+	Born string
+	File string
+}
+
+// AddReads adds files to the read set of the session slug born at born.
+func (d *DB) AddReads(slug, born string, files []string) error {
+	if len(files) == 0 {
+		return nil
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	tx, err := d.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, f := range files {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO peer_reads (slug, born, file) VALUES (?, ?, ?)`, slug, born, f); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// Reads lists every read set's files.
+func (d *DB) Reads() ([]ReadRow, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	rows, err := d.db.Query(`SELECT slug, born, file FROM peer_reads`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ReadRow
+	for rows.Next() {
+		var r ReadRow
+		if err := rows.Scan(&r.Slug, &r.Born, &r.File); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// DropReads forgets the read set of slug: of the session born at born, or
+// of every session of that name for "".
+func (d *DB) DropReads(slug, born string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, err := d.db.Exec(`DELETE FROM peer_reads WHERE slug = ? AND (? = '' OR born = ?)`, slug, born, born)
+	return err
+}
+
 // Land outcomes of LandRecord.Reason.
 const (
 	LandRebase = "rebase" // the rebase onto the base stopped (conflict)
@@ -130,6 +225,16 @@ type PeerLogSummary struct {
 	Files []Count        `json:"files"` // relations per file, most first (hub files)
 	Days  []Count        `json:"days"`  // relations per local day (YYYY-MM-DD), oldest first
 	Lands LandSummary    `json:"lands"`
+	// Chances: how often a relation could have shown up at all
+	Chances ChanceSummary `json:"chances"`
+}
+
+// ChanceSummary counts the chances (peer_chances) first seen in the
+// period: pairs of sessions open at once, and moves of a base under an
+// open session.
+type ChanceSummary struct {
+	Pairs     int `json:"pairs"`
+	BaseMoves int `json:"base_moves"`
 }
 
 // LandSummary counts the lands of the period.
@@ -186,6 +291,29 @@ func (d *DB) PeerLog(since time.Time, repoID string) (PeerLogSummary, error) {
 		sum.Days = append(sum.Days, Count{day, n})
 	}
 	sort.Slice(sum.Days, func(i, j int) bool { return sum.Days[i].Name < sum.Days[j].Name })
+
+	cr, err := d.db.Query(`SELECT kind, count(*) FROM peer_chances WHERE at >= ? AND (? = '' OR repo_id = ?) GROUP BY kind`, ts(since), repoID, repoID)
+	if err != nil {
+		return sum, err
+	}
+	for cr.Next() {
+		var kind string
+		var n int
+		if err := cr.Scan(&kind, &n); err != nil {
+			cr.Close()
+			return sum, err
+		}
+		switch kind {
+		case ChancePair:
+			sum.Chances.Pairs = n
+		case ChanceBaseMoved:
+			sum.Chances.BaseMoves = n
+		}
+	}
+	cr.Close()
+	if err := cr.Err(); err != nil {
+		return sum, err
+	}
 
 	lr, err := d.db.Query(`SELECT ok, reason FROM land_log WHERE at >= ? AND (? = '' OR repo_id = ?)`, ts(since), repoID, repoID)
 	if err != nil {
