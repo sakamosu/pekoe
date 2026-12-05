@@ -44,8 +44,12 @@ func NewTmux(socket string) *Tmux {
 	return &Tmux{Socket: socket, Session: "pekoe", out: make(chan Output, 1024), panes: map[string]paneRef{}, closed: make(chan struct{})}
 }
 
+// cmd runs a tmux client. -u: a client without a UTF-8 locale (pekoed
+// started with no LANG / LC_*, outside tmux) turns the tabs that -F and
+// display-message -p output is split at into '_'.
 func (t *Tmux) cmd(args ...string) *exec.Cmd {
-	full := append([]string{"-L", t.Socket, "-f", "/dev/null"}, args...)
+	// -u after -L: "tmux -L <socket>" stays what ps shows for the server
+	full := append([]string{"-L", t.Socket, "-u", "-f", "/dev/null"}, args...)
 	c := exec.Command("tmux", full...)
 	c.Env = os.Environ()
 	return c
