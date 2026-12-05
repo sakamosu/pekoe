@@ -388,3 +388,36 @@ func TestCaptureMissingWindow(t *testing.T) {
 	}
 	missing("v1.2", "agent")
 }
+
+// Without a UTF-8 locale a tmux client turns the tabs of -F and
+// display-message -p output into '_': pekoed started that way (a bare
+// container, env -i) must still read its windows and the server's socket
+// and pid. $TMUX is unset too: a client run inside tmux assumes UTF-8.
+func TestTabFormatsWithoutUTF8Locale(t *testing.T) {
+	testenv.NeedTmux(t)
+	t.Setenv("TMUX_TMPDIR", testenv.ShortDir(t, "bt"))
+	for _, k := range []string{"LANG", "LC_ALL", "LC_CTYPE", "TMUX"} {
+		t.Setenv(k, "") // restored after the test
+		os.Unsetenv(k)
+	}
+	tm := &Tmux{Socket: "pekoe-test-nolocale", Session: "t"}
+	if _, err := tm.run("new-session", "-d", "-s", "t", "-n", "s~agent", "sleep 30"); err != nil {
+		t.Fatal(err)
+	}
+	defer tm.KillServer()
+	ps, err := tm.Panes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ps) != 1 || ps[0].Slug != "s" || ps[0].Window != "agent" || ps[0].PID == 0 {
+		t.Fatalf("panes: got %+v, want s~agent with a pid", ps)
+	}
+	out, err := tm.run("display-message", "-p", "#{socket_path}\t#{pid}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sock, pid, ok := strings.Cut(out, "\t")
+	if n, _ := strconv.Atoi(pid); !ok || sock == "" || n == 0 {
+		t.Fatalf("display-message: got %q, want socket<TAB>pid", out)
+	}
+}
