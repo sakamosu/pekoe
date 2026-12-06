@@ -113,7 +113,7 @@ pekoed はエージェント(人間用トークン `human-token` を持たない
 
 - `pekoe land`(push と PR 作成)、マージ、`pekoe rm` / worktree 削除は、ユーザーに明示的に頼まれたときだけ。landed のセッションの片付け(`pekoe rm <slug> --yes`。一覧から消すだけ)は、頼まれればハブでできる。それ以外の rm と `pekoe answer` はユーザーに TUI か端末でやってもらう
 - 自分自身のセッション(環境変数 `$PEKOE_SESSION` の slug)に `pekoe send` しない
-- 同じ作業のために何個もセッションを作らない。並行させる理由がある単位でだけ分ける。既存セッションの続きなら `pekoe send` で足す
+- 同じ作業のために何個もセッションを作らない。1 本で十数分以内に終わりそうな作業は、要求の項目が多くても分けずに 1 本に任せる。分けるのは、分ける・待つ・取り込む手間を上回って並行で速くなる見込みがある単位だけ(目安は pekoe-orchestrate スキルの「依頼を受けたら」)。既存セッションの続きなら `pekoe send` で足す
 - `pekoe update` を頼まれたら、`pekoe update --check` で新しい版があるかを見て、入れ替えはユーザーに自分の端末で `pekoe update` してもらう
 - 本物のデーモンを止めたり壊したりしない。`tmux -L pekoe kill-server` や、`PEKOE_TMUX_SOCKET` を空や `pekoe` にしたままの `pekoe daemon stop --kill-agents` は使わない(全エージェントが止まる)
 - 隔離した環境で pekoe の動きを確かめる(任せる)ときは、先にこのスキルのディレクトリの references/sandbox.md を読む
